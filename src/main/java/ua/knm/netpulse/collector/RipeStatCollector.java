@@ -68,6 +68,12 @@ public class RipeStatCollector implements SignalCollector {
         return "/" + call + "/data.json?" + params + "&sourceapp=" + props.getRipestat().getSourceApp();
     }
 
+    /** Початок вікна для bgp-update-activity: не глибше за {@code updatesHistoryDays} від кінця. */
+    Instant updatesFrom(Instant from, Instant to) {
+        Instant limit = to.minus(Duration.ofDays(props.getRipestat().getUpdatesHistoryDays()));
+        return from.isBefore(limit) ? limit : from;
+    }
+
     @Override
     public CollectedBatch collect(Instant from, Instant to, boolean backfill) {
         CollectedBatch batch = new CollectedBatch(name());
@@ -92,7 +98,8 @@ public class RipeStatCollector implements SignalCollector {
                 log.warn("RIPEstat routing AS{} failed: {}", asn, e.getMessage());
             }
             Duration chunk = props.getRipestat().getUpdatesChunk();
-            for (Instant a = from; a.isBefore(to); a = a.plus(chunk)) {
+            Instant updatesFrom = updatesFrom(from, to);
+            for (Instant a = updatesFrom; a.isBefore(to); a = a.plus(chunk)) {
                 Instant b = a.plus(chunk).isAfter(to) ? to : a.plus(chunk);
                 try {
                     JsonNode upd = http.getJson(q("bgp-update-activity", "resource=AS" + asn + "&starttime=" + a.getEpochSecond()

@@ -93,6 +93,10 @@ class RepositoryTest {
         assertThat(fetchLog.findFirstByCollectorAndStatusOrderByStartedAtDesc("ioda", "OK")).isPresent();
         assertThat(fetchLog.existsByCollectorAndModeAndStatus("ioda", "incremental", "OK")).isTrue();
         assertThat(fetchLog.findAllByOrderByStartedAtDesc(PageRequest.of(0, 10))).hasSize(1);
+        fetchLog.saveAndFlush(new FetchLog("atlas", "backfill", t0, t0.plusSeconds(60), Instant.now()));
+        assertThat(fetchLog.failInterrupted(Instant.now())).isEqualTo(1);
+        assertThat(fetchLog.findFirstByCollectorOrderByStartedAtDesc("atlas")).get()
+                .satisfies(x -> assertThat(x.getStatus()).isEqualTo("FAILED"));
         Alert a = alerts.save(new Alert("k1", "UA-30", Instant.now(), t0, t0.plusSeconds(60), 0.5, 0.7, "warning", "msg"));
         a.update(t0.plusSeconds(120), 0.6, 0.65);
         assertThat(a.getDepth()).isEqualTo(0.6);

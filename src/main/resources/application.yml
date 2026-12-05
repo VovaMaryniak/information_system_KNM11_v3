@@ -76,6 +76,7 @@ netpulse:
     base-url: https://stat.ripe.net/data
     min-interval: 500ms
     source-app: ua-netpulse
+    updates-history-days: 7
   scheduler:
     enabled: true
     backfill: true

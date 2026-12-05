@@ -116,6 +116,11 @@ public class NetPulseProperties {
         private String sourceApp = "ua-netpulse";
         /** Шматок для bgp-update-activity (10-хв семпли). */
         private Duration updatesChunk = Duration.ofDays(3);
+        /**
+         * Глибина історії bgp-update-activity при backfill, діб. Сигнал не використовується
+         * для виявлення, а API на довгих інтервалах часто відповідає 502/тайм-аутом.
+         */
+        private int updatesHistoryDays = 7;
         /** Мінімальна кількість full-feed пірів RIS, щоб префікс вважався видимим. */
         private int minPeers = 10;
 
@@ -124,6 +129,8 @@ public class NetPulseProperties {
         public void setSourceApp(String sourceApp) { this.sourceApp = sourceApp; }
         public Duration getUpdatesChunk() { return updatesChunk; }
         public void setUpdatesChunk(Duration updatesChunk) { this.updatesChunk = updatesChunk; }
+        public int getUpdatesHistoryDays() { return updatesHistoryDays; }
+        public void setUpdatesHistoryDays(int updatesHistoryDays) { this.updatesHistoryDays = updatesHistoryDays; }
         public int getMinPeers() { return minPeers; }
         public void setMinPeers(int minPeers) { this.minPeers = minPeers; }
     }
