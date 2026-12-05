@@ -1,0 +1,187 @@
+@startuml classes
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam classAttributeIconSize 0
+hide empty members
+
+package collector {
+  interface SignalCollector {
+    +name(): String
+    +source(): Source
+    +collect(from: Instant, to: Instant, backfill: boolean): CollectedBatch
+    +maxHistoryDays(historyDays: int): int
+  }
+  class IodaCollector
+  class AtlasCollector
+  class AtlasPingCollector
+  class RipeStatCollector
+  class ApiHttpClient {
+    +getJson(uri: String): JsonNode
+    -throttle()
+  }
+  class CollectedBatch <<record>> {
+    observations: List<RawObservation>
+    events: List<SourceEventDraft>
+    probes: List<ProbeInfo>
+    statusChanges: List<ProbeStatusChange>
+  }
+  SignalCollector <|.. IodaCollector
+  SignalCollector <|.. AtlasCollector
+  SignalCollector <|.. AtlasPingCollector
+  SignalCollector <|.. RipeStatCollector
+  IodaCollector --> ApiHttpClient
+  AtlasCollector --> ApiHttpClient
+  AtlasPingCollector --> ApiHttpClient
+  RipeStatCollector --> ApiHttpClient
+  SignalCollector ..> CollectedBatch : створює
+}
+
+package normalizer {
+  class IngestService {
+    +ingest(batch, source, from, to): int
+    +rebuildAtlasAvailability(from, to): int
+    +offlineProbes(entity, from, to): Set<Long>
+  }
+  class RegionDirectory {
+    +locate(lat, lon): Optional<String>
+    +{static} normalizeName(name): String
+  }
+  class TimeSeriesAligner {
+    +align(obs, type, source): List<SignalPointRow>
+  }
+  class SeasonalBaseline {
+    +median(v: double[]): double[]
+    +{static} normalize(v, baseline): double[]
+  }
+  class AtlasAvailabilityBuilder
+  class EntityRegistry
+  IngestService --> RegionDirectory
+  IngestService --> TimeSeriesAligner
+  IngestService --> AtlasAvailabilityBuilder
+  IngestService --> EntityRegistry
+}
+
+package detection {
+  interface AnomalyDetector {
+    +id(): String
+    +label(): String
+    +detect(values: double[], evalFrom: int): List<Anomaly>
+  }
+  class ThresholdDetector
+  class RobustZScoreDetector
+  class CusumDetector
+  class StlDetector
+  class IntervalExtractor
+  class DetectorFactory {
+    +create(id, overrides): AnomalyDetector
+  }
+  class DetectionService {
+    +loadSeries(from, to): List<SeriesView>
+    +detect(from, to, detectors): int
+  }
+  class Anomaly <<record>> {
+    start: int
+    end: int
+    depth: double
+    score: double
+  }
+  AnomalyDetector <|.. ThresholdDetector
+  AnomalyDetector <|.. RobustZScoreDetector
+  AnomalyDetector <|.. CusumDetector
+  AnomalyDetector <|.. StlDetector
+  ThresholdDetector --> IntervalExtractor
+  RobustZScoreDetector --> IntervalExtractor
+  CusumDetector --> IntervalExtractor
+  StlDetector --> IntervalExtractor
+  ThresholdDetector --> SeasonalBaseline
+  DetectorFactory ..> AnomalyDetector
+  DetectionService --> DetectorFactory
+  AnomalyDetector ..> Anomaly
+}
+
+package fusion {
+  interface EventFusionStrategy {
+    +id(): String
+    +select(clusters: List<FusedEvent>): List<FusedEvent>
+  }
+  class UnionFusion
+  class MajorityVoteFusion
+  class WeightedFusion {
+    +probability(e): double
+  }
+  class EventClusterer {
+    +cluster(events): List<FusedEvent>
+  }
+  class ConfidenceScorer {
+    +{static} score(e: FusedEvent): double
+  }
+  class FusionService {
+    +recompute(from, to, detectors, fusions): int
+  }
+  class FusedEvent <<record>> {
+    entityKey: String
+    members: List<EventView>
+  }
+  EventFusionStrategy <|.. UnionFusion
+  EventFusionStrategy <|.. MajorityVoteFusion
+  EventFusionStrategy <|.. WeightedFusion
+  FusionService --> EventClusterer
+  FusionService --> EventFusionStrategy
+  FusionService --> ConfidenceScorer
+  EventClusterer ..> FusedEvent
+}
+
+package domain {
+  class SourceEvent <<entity>> {
+    source: Source
+    entityKey: String
+    signal: String
+    detector: String
+    start: Instant
+    end: Instant
+    depth: double
+  }
+  class OutageEvent <<entity>> {
+    eventKey: String
+    entityKey: String
+    detector: String
+    fusion: String
+    start, end: Instant
+    confidence: double
+    depth: double
+    sourceCount: int
+    firstSource: Source
+    probesOffline: int
+  }
+  class EventContribution <<entity>> {
+    source: Source
+    signal: String
+    depth: double
+    delayMinutes: long
+  }
+  enum Source {
+    IODA
+    ATLAS
+    RIPESTAT
+    MANUAL
+  }
+  OutageEvent "1" *-- "1..*" EventContribution
+  EventContribution --> SourceEvent : sourceEventId
+}
+
+package scheduler {
+  class PipelineService {
+    +runIncremental(names): List<RunResult>
+    +runBackfill(force): List<RunResult>
+    +analyze(from, to)
+  }
+  class CollectionScheduler
+  CollectionScheduler --> PipelineService
+}
+PipelineService --> SignalCollector
+PipelineService --> IngestService
+PipelineService --> DetectionService
+PipelineService --> FusionService
+DetectionService ..> SourceEvent : зберігає
+FusionService ..> OutageEvent : upsert
+@enduml

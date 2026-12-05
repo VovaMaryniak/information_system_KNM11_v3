@@ -1,0 +1,46 @@
+@startuml use-case
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+left to right direction
+actor "Аналітик / дослідник" as A
+actor "Оператор системи" as O
+actor "Планувальник\n(@Scheduled)" as S <<system>>
+rectangle "Публічні API (без ключів)" {
+  actor "IODA v2" as IODA
+  actor "RIPE Atlas" as ATLAS
+  actor "RIPEstat" as RIPE
+}
+rectangle "UA-NetPulse" {
+  usecase "Переглянути карту стану\n(регіони + зонди)" as UC1
+  usecase "Переглянути графіки сигналів\nрегіону / провайдера" as UC2
+  usecase "Переглянути часову шкалу\nта картку збою" as UC3
+  usecase "Відтворити історію\n(програвач)" as UC4
+  usecase "Рейтинг стійкості провайдерів,\nтеплова карта, порівняння джерел" as UC5
+  usecase "Отримати сповіщення\nпро значний збій" as UC6
+  usecase "Експортувати CSV / GeoJSON" as UC7
+  usecase "Запустити збір вручну\n(POST /api/collect)" as UC8
+  usecase "Переглянути журнал\nзавантажень" as UC9
+  usecase "Зібрати дані з джерел" as UC10
+  usecase "Виявити аномалії\nта злити події" as UC11
+  usecase "Зробити знімок даних" as UC12
+  usecase "Запустити експерименти (CLI)" as UC13
+}
+A --> UC1
+A --> UC2
+A --> UC3
+A --> UC4
+A --> UC5
+A --> UC6
+A --> UC7
+A --> UC13
+O --> UC8
+O --> UC9
+O --> UC12
+S --> UC10
+UC8 ..> UC10 : <<include>>
+UC10 ..> UC11 : <<include>>
+UC10 --> IODA
+UC10 --> ATLAS
+UC10 --> RIPE
+UC13 ..> UC12 : <<include>>
+@enduml

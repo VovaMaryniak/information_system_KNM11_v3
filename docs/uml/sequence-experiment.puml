@@ -1,0 +1,34 @@
+@startuml sequence-experiment
+skinparam defaultFontName DejaVu Sans
+autonumber
+actor Дослідник as U
+participant ExperimentCli as CLI
+participant SnapshotIO as SIO
+participant GroundTruth as GT
+participant ExperimentRunner as ER
+participant DetectionRunner as DR
+participant "EventClusterer +\nEventFusionStrategy" as F
+participant EventMetrics as M
+participant SyntheticInjector as SI
+participant Charts as CH
+
+U -> CLI : java -jar app.jar experiment\n--detectors=all --fusion=all --snapshot=...
+CLI -> SIO : read(snapshotDir)
+SIO --> CLI : Snapshot (ряди, події IODA, зонди)
+CLI -> ER : run(snapshot)
+ER -> GT : fromIoda(snapshot) + manual(incidents.csv)
+loop детектор ∈ {threshold, robust-z, cusum, stl}
+  ER -> DR : detect(series, detector)
+  loop стратегія ∈ {union, majority, weighted}
+    ER -> F : cluster + select
+    ER -> M : evaluate(events, groundTruth)
+    M --> ER : P, R, F1, затримка, IoU, хибні/тиждень
+  end
+end
+ER -> ER : аналіз чутливості, внесок джерел,\nлокальні збої Atlas, кейси
+ER -> SI : inject(series, seed=42)
+SI --> ER : ряди з синтетичними провалами
+ER -> M : recall за глибиною / тривалістю
+ER -> CH : PNG (XChart)
+ER --> U : results/*.csv, *.md, *.png
+@enduml

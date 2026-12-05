@@ -1,0 +1,98 @@
+@startuml components
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam componentStyle rectangle
+cloud "IODA v2 API" as IODA
+cloud "RIPE Atlas API" as ATLAS
+cloud "RIPEstat Data API" as RIPE
+package "UA-NetPulse (Spring Boot)" {
+  package "collector" {
+    [ApiHttpClient\n(RestClient, тайм-аути,\nretry, rate limit)] as HTTP
+    [IodaCollector] as IC
+    [AtlasCollector] as AC
+    [AtlasPingCollector] as APC
+    [RipeStatCollector] as RC
+  }
+  package "normalizer" {
+    [EntityRegistry] as ER
+    [RegionDirectory\n(JTS point-in-polygon)] as RD
+    [TimeSeriesAligner\n(сітка 10 хв UTC)] as TSA
+    [AtlasAvailabilityBuilder] as AAB
+    [IngestService] as IS
+  }
+  package "detection" {
+    [DetectionService] as DS
+    [Threshold / Robust-z /\nCUSUM / STL] as DET
+  }
+  package "fusion" {
+    [FusionService] as FS
+    [Union / Majority /\nWeighted] as FST
+    [ConfidenceScorer] as CS
+  }
+  package "scheduler" {
+    [CollectionScheduler] as SCH
+    [PipelineService] as PS
+  }
+  package "analytics" {
+    [HealthIndexService] as HI
+    [OutageAnalyticsService] as OA
+    [AlertService] as AL
+    [ExportService] as EX
+  }
+  package "web" {
+    [REST контролери\n/api/**] as REST
+    [DashboardController\n(Thymeleaf)] as UI
+  }
+  package "experiments" {
+    [ExperimentCli /\nExperimentRunner] as EXP
+    [SnapshotService] as SNAP
+  }
+  package "repository" {
+    [Spring Data JPA\nрепозиторії] as JPA
+    [SignalStore (JDBC upsert)] as SST
+  }
+}
+database "PostgreSQL / H2\n(Flyway)" as DB
+node "Браузер\nLeaflet + Chart.js" as BR
+folder "data/snapshot-*\nresults/" as FILES
+
+IC --> HTTP
+AC --> HTTP
+APC --> HTTP
+RC --> HTTP
+HTTP --> IODA
+HTTP --> ATLAS
+HTTP --> RIPE
+SCH --> PS
+PS --> IC
+PS --> AC
+PS --> APC
+PS --> RC
+PS --> IS
+PS --> DS
+PS --> FS
+PS --> AL
+IS --> ER
+IS --> RD
+IS --> TSA
+IS --> AAB
+DS --> DET
+FS --> FST
+FS --> CS
+IS --> SST
+DS --> JPA
+FS --> JPA
+SST --> DB
+JPA --> DB
+REST --> HI
+REST --> OA
+REST --> EX
+REST --> PS
+BR --> REST
+BR --> UI
+SNAP --> SST
+EXP --> FILES
+SNAP --> FILES
+EXP --> DET
+EXP --> FST
+@enduml

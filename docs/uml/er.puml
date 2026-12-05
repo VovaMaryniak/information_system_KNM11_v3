@@ -1,0 +1,113 @@
+@startuml er
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+hide circle
+skinparam linetype ortho
+entity monitored_entity {
+  * entity_key : VARCHAR(32) <<PK>>
+  --
+  * entity_type : VARCHAR(16)
+  * name_uk : VARCHAR(255)
+  name_en : VARCHAR(255)
+  parent_key : VARCHAR(32)
+  ioda_code : VARCHAR(32)
+  lat, lon : DOUBLE
+  * major : BOOLEAN
+}
+entity probe {
+  * id : BIGINT <<PK>>
+  --
+  asn : INTEGER
+  region_key : VARCHAR(32) <<FK логічний>>
+  lat, lon : DOUBLE
+  status : VARCHAR(32)
+  status_since : TIMESTAMPTZ
+  last_connected : TIMESTAMPTZ
+  description : VARCHAR(255)
+  * anchor : BOOLEAN
+  updated_at : TIMESTAMPTZ
+}
+entity probe_status_event {
+  * id : BIGINT <<PK>>
+  --
+  * probe_id : BIGINT
+  * ts : TIMESTAMPTZ
+  * connected : BOOLEAN
+  * origin : VARCHAR(16)
+  UNIQUE (probe_id, ts, origin)
+}
+entity signal_point {
+  * entity_key : VARCHAR(32) <<PK>>
+  * signal : VARCHAR(32) <<PK>>
+  * ts : TIMESTAMPTZ <<PK>>
+  --
+  * source : VARCHAR(16)
+  * val : DOUBLE
+  * filled : BOOLEAN
+}
+entity source_event {
+  * id : BIGINT <<PK>>
+  --
+  * source, entity_key, signal, detector
+  * start_ts, end_ts : TIMESTAMPTZ
+  * depth : DOUBLE
+  min_value, baseline_value, score : DOUBLE
+  * probes_offline : INTEGER
+  UNIQUE (source, entity_key, signal, detector, start_ts)
+}
+entity outage_event {
+  * id : BIGINT <<PK>>
+  --
+  * event_key : VARCHAR(128) <<UNIQUE>>
+  * entity_key, detector, fusion
+  * start_ts, end_ts : TIMESTAMPTZ
+  * confidence, depth : DOUBLE
+  * source_count, signal_count : INTEGER
+  first_source : VARCHAR(16)
+  * probes_offline : INTEGER
+  offline_probe_ids : VARCHAR(2000)
+  related_entities : VARCHAR(1000)
+}
+entity event_contribution {
+  * id : BIGINT <<PK>>
+  --
+  * outage_id : BIGINT <<FK, ON DELETE CASCADE>>
+  source_event_id : BIGINT
+  * source, signal : VARCHAR
+  entity_key : VARCHAR(32)
+  * start_ts, end_ts : TIMESTAMPTZ
+  * depth : DOUBLE
+  * delay_min : BIGINT
+}
+entity alert {
+  * id : BIGINT <<PK>>
+  --
+  * event_key : VARCHAR(128) <<UNIQUE>>
+  * entity_key : VARCHAR(32)
+  * created_at, event_start : TIMESTAMPTZ
+  event_end : TIMESTAMPTZ
+  * depth, confidence : DOUBLE
+  * severity : VARCHAR(16)
+  * message : VARCHAR(500)
+}
+entity fetch_log {
+  * id : BIGINT <<PK>>
+  --
+  * collector, mode : VARCHAR
+  window_from, window_to : TIMESTAMPTZ
+  * started_at : TIMESTAMPTZ
+  finished_at : TIMESTAMPTZ
+  * status : VARCHAR(16)
+  * requests, records : INTEGER
+  message : VARCHAR(2000)
+}
+monitored_entity ||--o{ monitored_entity : parent_key
+monitored_entity ||--o{ probe : region_key
+probe ||--o{ probe_status_event : probe_id
+monitored_entity ||--o{ signal_point : entity_key
+monitored_entity ||--o{ source_event : entity_key
+monitored_entity ||--o{ outage_event : entity_key
+outage_event ||--|{ event_contribution : outage_id
+source_event |o--o{ event_contribution : source_event_id
+outage_event ||--o| alert : event_key
+@enduml
