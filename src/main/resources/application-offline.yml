@@ -1,0 +1,9 @@
+# Профіль без мережі: H2 у пам'яті, без планувальника (для демонстрації інтерфейсу/тестів)
+spring:
+  datasource:
+    url: jdbc:h2:mem:netpulse;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+netpulse:
+  scheduler:
+    enabled: false

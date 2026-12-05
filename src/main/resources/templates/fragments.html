@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title}">UA-NetPulse</title>
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/1.9.4/leaflet.css}">
+    <link rel="stylesheet" th:href="@{/css/netpulse.css}">
+    <script th:src="@{/webjars/leaflet/1.9.4/leaflet.js}"></script>
+    <script th:src="@{/webjars/chart.js/4.4.1/dist/chart.umd.js}"></script>
+</head>
+<body>
+<header th:fragment="header" class="topbar">
+    <a class="brand" href="/dashboard">UA-NetPulse</a>
+    <span class="subtitle">стан інтернет-зв'язку в Україні · IODA · RIPE Atlas · RIPEstat</span>
+    <nav>
+        <a href="/dashboard">Панель</a>
+        <a href="/swagger-ui.html" target="_blank">REST API</a>
+        <a href="/api/status" target="_blank">Статус</a>
+    </nav>
+</header>
+</body>
+</html>

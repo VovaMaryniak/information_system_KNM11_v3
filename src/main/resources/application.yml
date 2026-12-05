@@ -1,0 +1,99 @@
+server:
+  port: 8083
+  compression:
+    enabled: true
+    mime-types: application/json,application/geo+json,text/html,text/css,application/javascript,text/csv
+
+spring:
+  application:
+    name: ua-netpulse
+  profiles:
+    default: dev
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 500
+          time_zone: UTC
+        order_inserts: true
+  flyway:
+    enabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  thymeleaf:
+    cache: false
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,flyway
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  level:
+    ua.knm.netpulse: INFO
+    org.hibernate.SQL: WARN
+
+netpulse:
+  country: UA
+  grid: 10m
+  history-days: 90
+  providers:
+    - { asn: 15895, name: "Київстар" }
+    - { asn: 6849,  name: "Укртелеком" }
+    - { asn: 21497, name: "Vodafone Україна" }
+    - { asn: 34058, name: "lifecell" }
+    - { asn: 25229, name: "Воля" }
+    - { asn: 3326,  name: "Датагруп" }
+    - { asn: 13188, name: "Тріолан" }
+  ioda:
+    base-url: https://api.ioda.inetintel.cc.gatech.edu/v2
+    min-interval: 250ms
+    chunk: 15d
+  atlas:
+    base-url: https://atlas.ripe.net/api/v2
+    min-interval: 500ms
+    connection-msm: 7000
+    ping-msm: 1001
+    ping-history-days: 3
+    probe-batch: 25
+    ping-chunk: 6h
+  ripestat:
+    base-url: https://stat.ripe.net/data
+    min-interval: 500ms
+    source-app: ua-netpulse
+  scheduler:
+    enabled: true
+    backfill: true
+    ioda-cron: "0 */10 * * * *"
+    atlas-cron: "0 2/10 * * * *"
+    atlas-ping-cron: "0 5/30 * * * *"
+    ripestat-cron: "0 15/30 * * * *"
+    overlap: 3h
+  detection:
+    default-detector: robust-z
+    default-fusion: majority
+    recompute-days: 2
+    tolerance: 30m
+    weighted-threshold: 0.75
+    source-weights:
+      IODA: 0.8
+      ATLAS: 0.55
+      RIPESTAT: 0.7
+  alerts:
+    min-depth: 0.3
+    min-confidence: 0.6

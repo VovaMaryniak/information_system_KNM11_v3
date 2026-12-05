@@ -1,0 +1,10 @@
+# Профіль production: PostgreSQL
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/netpulse}
+    username: ${DB_USER:netpulse}
+    password: ${DB_PASSWORD:netpulse}
+    hikari:
+      maximum-pool-size: 10
+  thymeleaf:
+    cache: true

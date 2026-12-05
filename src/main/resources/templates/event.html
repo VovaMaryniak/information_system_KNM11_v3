@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{fragments :: head('UA-NetPulse — подія')}"></head>
+<body>
+<header th:replace="~{fragments :: header}"></header>
+<main class="grid" th:attr="data-event-id=${eventId}" id="eventRoot">
+    <section class="card wide">
+        <h2 id="evTitle">Подія</h2>
+        <div id="evSummary" class="kv"></div>
+    </section>
+    <section class="card wide">
+        <h2>Сигнали всіх джерел <span class="hint">(нормалізовані; виділено інтервал події)</span></h2>
+        <div class="chart-box tall"><canvas id="evChart"></canvas></div>
+    </section>
+    <section class="card">
+        <h2>Внесок джерел <span class="hint">(затримка — від найранішого джерела)</span></h2>
+        <table id="contribTable" class="tbl"></table>
+    </section>
+    <section class="card">
+        <h2>Відключені зонди RIPE Atlas</h2>
+        <div id="probeMap" class="small-map"></div>
+        <table id="probesTable" class="tbl"></table>
+    </section>
+</main>
+<script th:src="@{/js/common.js}"></script>
+<script th:src="@{/js/event.js}"></script>
+</body>
+</html>
