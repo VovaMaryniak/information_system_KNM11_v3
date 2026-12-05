@@ -10,6 +10,7 @@ import ua.knm.netpulse.fusion.EventView;
 import ua.knm.netpulse.fusion.FusedEvent;
 import ua.knm.netpulse.fusion.FusionFactory;
 import ua.knm.netpulse.fusion.IntervalMath;
+import ua.knm.netpulse.fusion.WeightedFusion;
 import ua.knm.netpulse.normalizer.SeasonalBaseline;
 
 import java.io.IOException;
@@ -52,7 +53,8 @@ public class ExperimentRunner {
      * @param sensitivity        чи виконувати аналіз чутливості
      * @param manualGroundTruth  CSV ручного еталону
      * @param tolerance          допуск зіставлення подій
-     * @param weightedThreshold  поріг зваженого злиття
+     * @param weightedThreshold  поріг зваженого злиття; NaN — калібрувати разом із вагами
+     *                           на першій половині періоду (максимум F1)
      */
     public record Config(List<String> detectors, List<String> fusions, Path out, long seed, boolean synthetic,
                          boolean sensitivity, Path manualGroundTruth, Duration tolerance, double weightedThreshold) {
@@ -61,6 +63,8 @@ public class ExperimentRunner {
     private final Config cfg;
     private final EventMetrics metrics;
     private final StringBuilder report = new StringBuilder();
+    /** Поріг зваженого злиття для кожного детектора (заданий або відкалібрований). */
+    private final Map<String, Double> thresholds = new LinkedHashMap<>();
 
     public ExperimentRunner(Config cfg) {
         this.cfg = cfg;
@@ -114,6 +118,9 @@ public class ExperimentRunner {
             Map<String, Map<Source, Double>> weights = new LinkedHashMap<>();
             for (String d : cfg.detectors()) {
                 weights.put(d, estimateWeights(clusters.get(d), gt, ef, mid));
+                thresholds.put(d, Double.isNaN(cfg.weightedThreshold())
+                        ? calibrateThreshold(clusters.get(d), weights.get(d), gt, ef, mid)
+                        : cfg.weightedThreshold());
             }
             writeWeights(weights);
             Map<String, Map<String, List<FusedEvent>>> selected = summary(clusters, weights, gt, ef, mid, evalTo);
@@ -154,7 +161,7 @@ public class ExperimentRunner {
         }
         for (String d : cfg.detectors()) {
             for (String fu : cfg.fusions()) {
-                EventFusionStrategy s = FusionFactory.create(fu, weights.get(d), cfg.weightedThreshold());
+                EventFusionStrategy s = FusionFactory.create(fu, weights.get(d), thresholds.get(d));
                 List<FusedEvent> sel = s.select(clusters.get(d));
                 selected.computeIfAbsent(d, k -> new LinkedHashMap<>()).put(fu, sel);
                 List<Interval> pred = DetectionRunner.intervals(sel, d + "+" + fu);
@@ -175,7 +182,7 @@ public class ExperimentRunner {
         Charts.bars(cfg.out().resolve("summary_precision.png"), "Precision", "Precision", cfg.detectors(), cast(prec));
         Charts.bars(cfg.out().resolve("summary_recall.png"), "Recall", "Recall", cfg.detectors(), cast(rec));
         report.append(md).append("\nГрафіки: `summary_f1.png`, `summary_precision.png`, `summary_recall.png`. "
-                + "Ваги зваженого злиття оцінені на першій половині періоду (`weights.csv`), F1 тест. половини — на другій.\n\n");
+                + "Ваги та поріг зваженого злиття оцінені на першій половині періоду (`weights.csv`), F1 тест. половини — на другій.\n\n");
         return selected;
     }
 
@@ -203,8 +210,31 @@ public class ExperimentRunner {
         return w;
     }
 
+    /**
+     * Підбирає поріг noisy-OR, що максимізує F1 на калібрувальному періоді. Кандидати —
+     * усі досяжні значення P (вони дискретні: залежать лише від набору джерел кластера).
+     * За рівного F1 обирається вищий поріг.
+     */
+    double calibrateThreshold(List<FusedEvent> clusters, Map<Source, Double> w, List<Interval> gt, Instant from, Instant to) {
+        WeightedFusion probe = new WeightedFusion(w, 0);
+        java.util.TreeSet<Double> candidates = new java.util.TreeSet<>(java.util.Comparator.reverseOrder());
+        clusters.forEach(c -> candidates.add(Math.round(probe.probability(c) * 1e6) / 1e6));
+        double best = cfg.weightedThreshold();
+        double bestF1 = -1;
+        for (double t : candidates) {
+            List<FusedEvent> sel = new WeightedFusion(w, t - 1e-9).select(clusters);
+            double f1 = metrics.evaluate(DetectionRunner.intervals(sel, "calib"), gt, from, to).f1();
+            if (f1 > bestF1) {
+                bestF1 = f1;
+                best = t;
+            }
+        }
+        return Double.isNaN(best) ? 0.75 : best;
+    }
+
     private void writeWeights(Map<String, Map<Source, Double>> weights) throws IOException {
         StringBuilder sb = new StringBuilder("detector,source,weight\n");
+        thresholds.forEach((d, t) -> sb.append(d).append(",THRESHOLD,").append(String.format(Locale.ROOT, "%.4f", t)).append('\n'));
         weights.forEach((d, m) -> m.forEach((s, v) -> sb.append(d).append(',').append(s).append(',')
                 .append(String.format(Locale.ROOT, "%.4f", v)).append('\n')));
         Files.writeString(cfg.out().resolve("weights.csv"), sb.toString(), StandardCharsets.UTF_8);
@@ -351,7 +381,7 @@ public class ExperimentRunner {
             double[] f = new double[xs.length];
             for (int i = 0; i < xs.length; i++) {
                 List<EventView> ev = runner.detect(det, Map.of(g.getKey(), xs[i]), snap.series().values(), from);
-                List<FusedEvent> sel = FusionFactory.create("majority", weights.get(det), cfg.weightedThreshold())
+                List<FusedEvent> sel = FusionFactory.create("majority", weights.get(det), thresholds.get(det))
                         .select(DetectionRunner.clusterer().cluster(ev));
                 MetricsResult m = metrics.evaluate(DetectionRunner.intervals(sel, det), gt, from, to);
                 csv.append(det).append(',').append(g.getKey()).append(',').append(xs[i]).append(",majority,").append(m.csv()).append('\n');
@@ -388,14 +418,15 @@ public class ExperimentRunner {
         StringBuilder bucketCsv = new StringBuilder("detector,fusion,kind,bucket,injected,detected,recall\n");
         StringBuilder md = new StringBuilder("## 5. Синтетичний тест (seed=" + cfg.seed() + ", вбудовано " + inj.injected().size()
                 + " падінь: глибина 10–90%, тривалість 10 хв – 6 год)\n\n"
-                + "Передбачення, що збігаються з реальними подіями «чистого» прогону, не враховуються ні як TP, ні як хибні тривоги.\n\n"
+                + "Передбачення, що збігаються з реальними подіями «чистого» прогону, не враховуються ні як TP, ні як хибні тривоги. "
+                + "Падіння тривалістю 10 хв (1 слот) не виявляються за побудовою: мінімальна довжина інтервалу — 2 слоти.\n\n"
                 + "| Детектор | Злиття | P | R | F1 | Затримка, хв | IoU |\n|---|---|---|---|---|---|---|\n");
         Map<String, double[]> byDepth = new LinkedHashMap<>();
         Map<String, double[]> byDur = new LinkedHashMap<>();
         for (String d : cfg.detectors()) {
             List<FusedEvent> cl = DetectionRunner.clusterer().cluster(runner.detect(d, null, inj.series().values(), from));
             for (String fu : cfg.fusions()) {
-                List<FusedEvent> sel = FusionFactory.create(fu, weights.get(d), cfg.weightedThreshold()).select(cl);
+                List<FusedEvent> sel = FusionFactory.create(fu, weights.get(d), thresholds.get(d)).select(cl);
                 List<Interval> pred = DetectionRunner.intervals(sel, d);
                 List<Interval> ignore = new ArrayList<>(gt);
                 ignore.addAll(DetectionRunner.intervals(cleanSelected.get(d).get(fu), "clean"));
@@ -454,12 +485,14 @@ public class ExperimentRunner {
             if (chosen.size() >= 3) {
                 break;
             }
-            if (used.add(c.entity())) {
-                chosen.add(c);
+            boolean sameIncident = chosen.stream().anyMatch(x -> IntervalMath.overlaps(x.start(), x.end(), c.start(), c.end(),
+                    Duration.ofHours(12)));
+            if (!sameIncident && used.add(c.entity())) {
+                chosen.add(c); // різні сутності й різні інциденти (±12 год)
             }
         }
         StringBuilder md = new StringBuilder("## 6. Кейс-стаді\n\nОбрано інциденти з еталонного списку (спершу ручні, далі події IODA, "
-                + "підтверджені найбільшою кількістю сигналів).\n\n");
+                + "підтверджені найбільшою кількістю сигналів; різні області та інциденти, що не перетинаються в часі).\n\n");
         SeasonalBaseline baseline = SeasonalBaseline.standard();
         int n = 0;
         for (Interval inc : chosen) {

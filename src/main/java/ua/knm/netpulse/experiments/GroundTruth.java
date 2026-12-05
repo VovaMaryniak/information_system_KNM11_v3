@@ -50,22 +50,22 @@ public final class GroundTruth {
         byEntity.forEach((entity, list) -> {
             Instant s = null;
             Instant e = null;
-            StringBuilder note = new StringBuilder();
+            java.util.Set<String> note = new java.util.LinkedHashSet<>();
             for (Interval x : list) {
                 if (s != null && !x.start().isAfter(e)) {
                     e = x.end().isAfter(e) ? x.end() : e;
-                    note.append('+').append(x.note());
+                    note.add(x.note());
                     continue;
                 }
                 if (s != null) {
-                    out.add(new Interval(entity, s, e, "ioda-native", note.toString()));
+                    out.add(new Interval(entity, s, e, "ioda-native", String.join("+", note)));
                 }
                 s = x.start();
                 e = x.end();
-                note = new StringBuilder(x.note());
+                note = new java.util.LinkedHashSet<>(List.of(x.note()));
             }
             if (s != null) {
-                out.add(new Interval(entity, s, e, "ioda-native", note.toString()));
+                out.add(new Interval(entity, s, e, "ioda-native", String.join("+", note)));
             }
         });
         return out;
@@ -78,6 +78,22 @@ public final class GroundTruth {
      * @param csv файл
      * @return події (одна на кожну сутність)
      */
+    /**
+     * Розбирає час UTC: {@code 2026-10-01T04:00}, {@code 2026-10-01T04:00:00Z} або {@code 2026-10-01 04:00}.
+     *
+     * @param text рядок
+     * @return момент часу
+     * @throws IllegalArgumentException якщо формат не розпізнано
+     */
+    static Instant parseUtc(String text) {
+        String t = text.trim().replace(' ', 'T');
+        try {
+            return t.endsWith("Z") ? Instant.parse(t) : LocalDateTime.parse(t).toInstant(ZoneOffset.UTC);
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new IllegalArgumentException("Некоректний час у ground truth: '" + text + "' (очікується ISO-8601 UTC)", ex);
+        }
+    }
+
     public static List<Interval> manual(Path csv) {
         List<Interval> out = new ArrayList<>();
         if (csv == null || !Files.exists(csv)) {
@@ -85,11 +101,11 @@ public final class GroundTruth {
         }
         try {
             for (String[] c : SnapshotIO.csv(csv)) {
-                if (c.length < 3) {
-                    continue;
+                if (c.length < 3 || c[0].isBlank() || c[0].trim().equalsIgnoreCase("start_utc")) {
+                    continue; // порожній рядок або заголовок (може стояти після коментарів)
                 }
-                Instant s = LocalDateTime.parse(c[0].trim()).toInstant(ZoneOffset.UTC);
-                Instant e = LocalDateTime.parse(c[1].trim()).toInstant(ZoneOffset.UTC);
+                Instant s = parseUtc(c[0]);
+                Instant e = parseUtc(c[1]);
                 String desc = c.length > 3 ? c[3].trim() : "";
                 for (String ent : c[2].split(";")) {
                     if (!ent.isBlank()) {

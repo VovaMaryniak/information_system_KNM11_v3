@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DetectionRunner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.experiments</a> &gt; <span class="el_source">DetectionRunner.java</span></div><h1>DetectionRunner.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.experiments;
+
+import ua.knm.netpulse.detection.Anomaly;
+import ua.knm.netpulse.detection.AnomalyDetector;
+import ua.knm.netpulse.detection.DetectorFactory;
+import ua.knm.netpulse.detection.SeriesView;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.fusion.EventClusterer;
+import ua.knm.netpulse.fusion.EventView;
+import ua.knm.netpulse.fusion.FusedEvent;
+import ua.knm.netpulse.normalizer.AtlasAvailabilityBuilder;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Запуск детекторів на рядах знімка (паралельно по рядах) без бази даних.
+ */
+public final class DetectionRunner {
+
+    private final Snapshot snapshot;
+    private final List&lt;ProbeStatusEvent&gt; probeEvents;
+    private final AtlasAvailabilityBuilder probeState;
+
+<span class="fc" id="L32">    public DetectionRunner(Snapshot snapshot) {</span>
+<span class="fc" id="L33">        this.snapshot = snapshot;</span>
+<span class="fc" id="L34">        this.probeEvents = snapshot.probeEvents().stream()</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">                .map(a -&gt; new ProbeStatusEvent(a[0], Instant.ofEpochSecond(a[1]), a[2] == 1, &quot;SNAPSHOT&quot;)).toList();</span>
+<span class="fc" id="L36">        this.probeState = new AtlasAvailabilityBuilder(snapshot.grid(), Duration.ofDays(7), &quot;UA&quot;, List.of());</span>
+<span class="fc" id="L37">    }</span>
+
+    /**
+     * @param detectorId метод
+     * @param params     параметри
+     * @param series     ряди (можуть бути модифіковані синтетичними падіннями)
+     * @param evalFrom   початок оцінювання (раніше — історія для базового рівня)
+     * @return події джерел
+     */
+    public List&lt;EventView&gt; detect(String detectorId, Map&lt;String, Double&gt; params, Collection&lt;SeriesView&gt; series, Instant evalFrom) {
+<span class="fc" id="L47">        AnomalyDetector det = DetectorFactory.create(detectorId, params);</span>
+<span class="fc" id="L48">        return series.parallelStream()</span>
+<span class="fc" id="L49">                .filter(s -&gt; s.signal().detectable())</span>
+<span class="fc" id="L50">                .flatMap(s -&gt; {</span>
+<span class="fc" id="L51">                    List&lt;EventView&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">                    for (Anomaly a : det.detect(s.health(), Math.max(0, s.indexOf(evalFrom)))) {</span>
+<span class="fc" id="L53">                        Instant st = s.timeAt(a.start());</span>
+<span class="fc" id="L54">                        Instant en = s.timeAt(a.end());</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                        int probes = s.signal() == SignalType.ATLAS_ONLINE ? offlineProbes(s.entityKey(), st, en) : 0;</span>
+<span class="fc" id="L56">                        out.add(new EventView(null, s.signal().source(), s.entityKey(), s.signal().key(), st, en, a.depth(), probes));</span>
+<span class="fc" id="L57">                    }</span>
+<span class="fc" id="L58">                    return out.stream();</span>
+                })
+<span class="fc" id="L60">                .toList();</span>
+    }
+
+    /** @return кількість зондів сутності, відключених у інтервалі */
+    public int offlineProbes(String entity, Instant from, Instant to) {
+<span class="fc" id="L65">        Set&lt;Long&gt; ids = snapshot.probes().entrySet().stream()</span>
+<span class="fc" id="L66">                .filter(e -&gt; belongs(e.getValue(), entity)).map(Map.Entry::getKey).collect(Collectors.toSet());</span>
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">        if (ids.isEmpty()) {</span>
+<span class="nc" id="L68">            return 0;</span>
+        }
+<span class="fc" id="L70">        return probeState.offlineDuring(probeEvents.stream().filter(e -&gt; ids.contains(e.getProbeId())).toList(), from, to).size();</span>
+    }
+
+    /** @return кількість зондів сутності, що мають історію підключень */
+    public long probeCount(String entity) {
+<span class="fc" id="L75">        Set&lt;Long&gt; withHistory = probeEvents.stream().map(ProbeStatusEvent::getProbeId).collect(Collectors.toSet());</span>
+<span class="fc" id="L76">        return snapshot.probes().entrySet().stream()</span>
+<span class="pc bpc" id="L77" title="1 of 4 branches missed.">                .filter(e -&gt; withHistory.contains(e.getKey()) &amp;&amp; belongs(e.getValue(), entity)).count();</span>
+    }
+
+    static boolean belongs(String[] asnRegion, String entity) {
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        if (&quot;UA&quot;.equals(entity)) {</span>
+<span class="fc" id="L82">            return true;</span>
+        }
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        if (entity.startsWith(&quot;AS&quot;)) {</span>
+<span class="fc" id="L85">            return entity.substring(2).equals(asnRegion[0]);</span>
+        }
+<span class="fc" id="L87">        return entity.equals(asnRegion[1]);</span>
+    }
+
+    /**
+     * Перетворює кластери на інтервали для оцінювання.
+     *
+     * @param clusters кластери
+     * @param origin   мітка
+     * @return інтервали
+     */
+    public static List&lt;Interval&gt; intervals(List&lt;FusedEvent&gt; clusters, String origin) {
+<span class="fc" id="L98">        return clusters.stream().map(c -&gt; new Interval(c.entityKey(), c.start(), c.end(), origin,</span>
+<span class="fc" id="L99">                String.join(&quot;+&quot;, c.signals()))).toList();</span>
+    }
+
+    /** @return кластеризатор за замовчуванням (±30 хв) */
+    public static EventClusterer clusterer() {
+<span class="fc" id="L104">        return EventClusterer.defaults();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

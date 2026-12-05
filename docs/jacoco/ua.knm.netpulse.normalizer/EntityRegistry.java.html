@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EntityRegistry.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">EntityRegistry.java</span></div><h1>EntityRegistry.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.EntityType;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.repository.MonitoredEntityRepository;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Реєстр об'єктів моніторингу: створює ієрархію «країна → області, провайдери»,
+ * зберігає відповідність кодів IODA канонічним ключам і кешує довідник у памʼяті.
+ */
+@Service
+public class EntityRegistry {
+
+<span class="fc" id="L24">    private static final Logger log = LoggerFactory.getLogger(EntityRegistry.class);</span>
+
+    private final MonitoredEntityRepository repo;
+    private final RegionDirectory regions;
+    private final ProviderDirectory providers;
+    private final NetPulseProperties props;
+<span class="fc" id="L30">    private final Map&lt;String, MonitoredEntity&gt; cache = new ConcurrentHashMap&lt;&gt;();</span>
+
+    public EntityRegistry(MonitoredEntityRepository repo, RegionDirectory regions, ProviderDirectory providers,
+<span class="fc" id="L33">                          NetPulseProperties props) {</span>
+<span class="fc" id="L34">        this.repo = repo;</span>
+<span class="fc" id="L35">        this.regions = regions;</span>
+<span class="fc" id="L36">        this.providers = providers;</span>
+<span class="fc" id="L37">        this.props = props;</span>
+<span class="fc" id="L38">    }</span>
+
+    /** Створює відсутні сутності (ідемпотентно). */
+    @Transactional
+    public void ensureEntities() {
+<span class="fc" id="L43">        String c = props.getCountry();</span>
+<span class="fc" id="L44">        upsert(new MonitoredEntity(c, EntityType.COUNTRY, &quot;Україна&quot;, &quot;Ukraine&quot;, null), null, null, true);</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        for (RegionDirectory.Region r : regions.regions()) {</span>
+<span class="fc" id="L46">            upsert(new MonitoredEntity(r.iso(), EntityType.REGION, r.nameUk(), r.nameEn(), c),</span>
+<span class="fc" id="L47">                    r.centroid().getY(), r.centroid().getX(), true);</span>
+<span class="fc" id="L48">        }</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        for (int asn : providers.asns()) {</span>
+<span class="fc" id="L50">            upsert(new MonitoredEntity(ProviderDirectory.key(asn), EntityType.ASN, providers.displayName(asn), null, c),</span>
+<span class="fc" id="L51">                    null, null, providers.isMajor(asn));</span>
+<span class="fc" id="L52">        }</span>
+<span class="fc" id="L53">        repo.findAll().forEach(e -&gt; cache.put(e.getKey(), e));</span>
+<span class="fc" id="L54">        log.info(&quot;Entity registry: {} entities&quot;, cache.size());</span>
+<span class="fc" id="L55">    }</span>
+
+    private void upsert(MonitoredEntity fresh, Double lat, Double lon, boolean major) {
+<span class="fc" id="L58">        MonitoredEntity e = repo.findById(fresh.getKey()).orElse(fresh);</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        if (e != fresh) {</span>
+<span class="fc" id="L60">            e.setNameUk(fresh.getNameUk());</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">            if (fresh.getNameEn() != null) {</span>
+<span class="fc" id="L62">                e.setNameEn(fresh.getNameEn());</span>
+            }
+        }
+<span class="fc bfc" id="L65" title="All 2 branches covered.">        if (lat != null) {</span>
+<span class="fc" id="L66">            e.setCentroid(lat, lon);</span>
+        }
+<span class="fc" id="L68">        e.setMajor(major);</span>
+<span class="fc" id="L69">        repo.save(e);</span>
+<span class="fc" id="L70">    }</span>
+
+    /**
+     * Запамʼятовує код IODA для сутності.
+     *
+     * @param key      канонічний ключ
+     * @param iodaCode код IODA (напр. 4377 для UA-30)
+     */
+    @Transactional
+    public void setIodaCode(String key, String iodaCode) {
+<span class="nc" id="L80">        repo.findById(key).ifPresent(e -&gt; {</span>
+<span class="nc bnc" id="L81" title="All 2 branches missed.">            if (!iodaCode.equals(e.getIodaCode())) {</span>
+<span class="nc" id="L82">                e.setIodaCode(iodaCode);</span>
+<span class="nc" id="L83">                repo.save(e);</span>
+            }
+<span class="nc" id="L85">            cache.put(key, e);</span>
+<span class="nc" id="L86">        });</span>
+<span class="nc" id="L87">    }</span>
+
+    /**
+     * Оновлює англомовну назву провайдера з RIPEstat.
+     *
+     * @param asn    номер
+     * @param holder офіційна назва
+     */
+    @Transactional
+    public void setHolder(int asn, String holder) {
+<span class="nc" id="L97">        providers.registerHolder(asn, holder);</span>
+<span class="nc" id="L98">        repo.findById(ProviderDirectory.key(asn)).ifPresent(e -&gt; {</span>
+<span class="nc" id="L99">            e.setNameEn(holder);</span>
+<span class="nc" id="L100">            repo.save(e);</span>
+<span class="nc" id="L101">            cache.put(e.getKey(), e);</span>
+<span class="nc" id="L102">        });</span>
+<span class="nc" id="L103">    }</span>
+
+    /** @return сутність за ключем */
+    public Optional&lt;MonitoredEntity&gt; get(String key) {
+<span class="pc bpc" id="L107" title="1 of 2 branches missed.">        if (cache.isEmpty()) {</span>
+<span class="nc" id="L108">            repo.findAll().forEach(e -&gt; cache.put(e.getKey(), e));</span>
+        }
+<span class="fc" id="L110">        return Optional.ofNullable(cache.get(key));</span>
+    }
+
+    /** @return назва для відображення */
+    public String displayName(String key) {
+<span class="fc" id="L115">        return get(key).map(MonitoredEntity::getNameUk).orElse(key);</span>
+    }
+
+    /** @return усі сутності заданого типу */
+    public List&lt;MonitoredEntity&gt; byType(EntityType type) {
+<span class="fc" id="L120">        return repo.findByTypeOrderByKey(type);</span>
+    }
+
+    /** @return усі сутності */
+    public List&lt;MonitoredEntity&gt; all() {
+<span class="fc" id="L125">        return repo.findAll();</span>
+    }
+
+    /**
+     * Чи пов'язані дві сутності в ієрархії (однакові або батько/нащадок).
+     *
+     * @return true, якщо пов'язані
+     */
+    public boolean related(String a, String b) {
+<span class="pc bpc" id="L134" title="1 of 2 branches missed.">        if (a.equals(b)) {</span>
+<span class="nc" id="L135">            return true;</span>
+        }
+<span class="fc" id="L137">        String pa = get(a).map(MonitoredEntity::getParentKey).orElse(null);</span>
+<span class="fc" id="L138">        String pb = get(b).map(MonitoredEntity::getParentKey).orElse(null);</span>
+<span class="fc bfc" id="L139" title="All 4 branches covered.">        return b.equals(pa) || a.equals(pb);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

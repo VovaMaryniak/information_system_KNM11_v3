@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DetectionService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.detection</a> &gt; <span class="el_source">DetectionService.java</span></div><h1>DetectionService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.detection;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.SourceEvent;
+import ua.knm.netpulse.normalizer.IngestService;
+import ua.knm.netpulse.normalizer.TimeSeriesAligner;
+import ua.knm.netpulse.repository.SignalPointRow;
+import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.repository.SourceEventRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Запускає всі детектори на вирівняних рядах і зберігає знайдені аномалії як
+ * {@link SourceEvent}. Перерахунок ідемпотентний: події детектора, що закінчуються
+ * у вікні перерахунку, видаляються і створюються заново.
+ */
+@Service
+public class DetectionService {
+
+<span class="fc" id="L32">    private static final Logger log = LoggerFactory.getLogger(DetectionService.class);</span>
+    /** Історія, потрібна для базового рівня (7 днів + запас). */
+<span class="fc" id="L34">    public static final Duration LOOKBACK = Duration.ofDays(8);</span>
+
+    private final SignalStore store;
+    private final SourceEventRepository events;
+    private final IngestService ingest;
+    private final NetPulseProperties props;
+
+<span class="fc" id="L41">    public DetectionService(SignalStore store, SourceEventRepository events, IngestService ingest, NetPulseProperties props) {</span>
+<span class="fc" id="L42">        this.store = store;</span>
+<span class="fc" id="L43">        this.events = events;</span>
+<span class="fc" id="L44">        this.ingest = ingest;</span>
+<span class="fc" id="L45">        this.props = props;</span>
+<span class="fc" id="L46">    }</span>
+
+    /**
+     * Завантажує всі ряди у вікні у вигляді щільних масивів.
+     *
+     * @return ряди
+     */
+    public List&lt;SeriesView&gt; loadSeries(Instant from, Instant to) {
+<span class="fc" id="L54">        TimeSeriesAligner aligner = ingest.aligner();</span>
+<span class="fc" id="L55">        Instant start = TimeSeriesAligner.floor(from, props.getGrid());</span>
+<span class="fc" id="L56">        List&lt;SeriesView&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;SignalPointRow&gt;&gt; e : store.loadAll(start, to).entrySet()) {</span>
+<span class="fc" id="L58">            List&lt;SignalPointRow&gt; rows = e.getValue();</span>
+<span class="fc" id="L59">            Optional&lt;SignalType&gt; st = SignalType.byKey(rows.get(0).signal());</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">            if (st.isEmpty()) {</span>
+<span class="nc" id="L61">                continue;</span>
+            }
+<span class="fc" id="L63">            out.add(new SeriesView(rows.get(0).entityKey(), st.get(), start, props.getGrid(), aligner.toArray(rows, start, to)));</span>
+<span class="fc" id="L64">        }</span>
+<span class="fc" id="L65">        return out;</span>
+    }
+
+    /**
+     * Виявляє аномалії всіма методами у вікні [from, to].
+     *
+     * @param from      початок вікна оцінювання
+     * @param to        кінець
+     * @param detectors ідентифікатори методів
+     * @return кількість збережених подій
+     */
+    @Transactional
+    public int detect(Instant from, Instant to, List&lt;String&gt; detectors) {
+<span class="fc" id="L78">        List&lt;SeriesView&gt; series = loadSeries(from.minus(LOOKBACK), to);</span>
+<span class="fc" id="L79">        int saved = 0;</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        for (String id : detectors) {</span>
+<span class="fc" id="L81">            AnomalyDetector det = DetectorFactory.create(id, props.getDetection().getParams());</span>
+<span class="fc" id="L82">            events.deleteByDetectorEndingFrom(id, from);</span>
+<span class="fc" id="L83">            List&lt;SourceEvent&gt; batch = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            for (SeriesView s : series) {</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">                if (!s.signal().detectable()) {</span>
+<span class="nc" id="L86">                    continue;</span>
+                }
+<span class="fc" id="L88">                batch.addAll(toEvents(s, det, s.indexOf(from)));</span>
+<span class="fc" id="L89">            }</span>
+<span class="fc" id="L90">            events.saveAll(batch);</span>
+<span class="fc" id="L91">            saved += batch.size();</span>
+<span class="fc" id="L92">            log.info(&quot;Detector {}: {} events in [{}, {}]&quot;, id, batch.size(), from, to);</span>
+<span class="fc" id="L93">        }</span>
+<span class="fc" id="L94">        return saved;</span>
+    }
+
+    /**
+     * Перетворює аномалії ряду на події джерела.
+     *
+     * @return події
+     */
+    List&lt;SourceEvent&gt; toEvents(SeriesView s, AnomalyDetector det, int evalFrom) {
+<span class="fc" id="L103">        List&lt;SourceEvent&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        for (Anomaly a : det.detect(s.health(), Math.max(0, evalFrom))) {</span>
+<span class="fc" id="L105">            SourceEvent e = new SourceEvent(s.signal().source(), s.entityKey(), s.signal().key(), det.id(),</span>
+<span class="fc" id="L106">                    s.timeAt(a.start()), s.timeAt(a.end()), a.depth());</span>
+<span class="pc bpc" id="L107" title="1 of 2 branches missed.">            e.setMinValue(Double.isNaN(a.minValue()) ? null : a.minValue());</span>
+<span class="pc bpc" id="L108" title="1 of 2 branches missed.">            e.setBaselineValue(Double.isNaN(a.expected()) ? null : a.expected());</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">            e.setScore(Double.isNaN(a.score()) ? null : a.score());</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (s.signal() == SignalType.ATLAS_ONLINE) {</span>
+<span class="fc" id="L111">                e.setProbesOffline(ingest.offlineProbes(s.entityKey(), e.getStart(), e.getEnd()).size());</span>
+            }
+<span class="fc" id="L113">            out.add(e);</span>
+<span class="fc" id="L114">        }</span>
+<span class="fc" id="L115">        return out;</span>
+    }
+
+    /**
+     * Нормалізований ряд (v / звичайний рівень) для графіків.
+     *
+     * @return карта «entity|signal» → нормалізовані значення
+     */
+    public Map&lt;String, double[]&gt; normalized(List&lt;SeriesView&gt; series) {
+<span class="nc" id="L124">        Map&lt;String, double[]&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L125">        var baseline = ua.knm.netpulse.normalizer.SeasonalBaseline.standard();</span>
+<span class="nc bnc" id="L126" title="All 2 branches missed.">        for (SeriesView s : series) {</span>
+<span class="nc" id="L127">            double[] h = s.health();</span>
+<span class="nc" id="L128">            out.put(s.entityKey() + &quot;|&quot; + s.signal().key(),</span>
+<span class="nc" id="L129">                    ua.knm.netpulse.normalizer.SeasonalBaseline.normalize(h, baseline.median(h)));</span>
+<span class="nc" id="L130">        }</span>
+<span class="nc" id="L131">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

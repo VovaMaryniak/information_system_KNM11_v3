@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FusionFactory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">FusionFactory.java</span></div><h1>FusionFactory.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+import ua.knm.netpulse.domain.Source;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Фабрика стратегій злиття.
+ */
+public final class FusionFactory {
+
+    /** Ідентифікатори стратегій у порядку експериментів. */
+<span class="fc" id="L14">    public static final List&lt;String&gt; ALL = List.of(&quot;union&quot;, &quot;majority&quot;, &quot;weighted&quot;);</span>
+
+    private FusionFactory() {
+    }
+
+    /**
+     * @param id        ідентифікатор
+     * @param weights   ваги джерел (для weighted)
+     * @param threshold поріг (для weighted)
+     * @return стратегія
+     */
+    public static EventFusionStrategy create(String id, Map&lt;Source, Double&gt; weights, double threshold) {
+<span class="fc bfc" id="L26" title="All 4 branches covered.">        return switch (id) {</span>
+<span class="fc" id="L27">            case &quot;union&quot; -&gt; new UnionFusion();</span>
+<span class="fc" id="L28">            case &quot;majority&quot; -&gt; new MajorityVoteFusion(2, 2);</span>
+<span class="fc" id="L29">            case &quot;weighted&quot; -&gt; new WeightedFusion(weights, threshold);</span>
+<span class="fc" id="L30">            default -&gt; throw new IllegalArgumentException(&quot;Unknown fusion strategy: &quot; + id);</span>
+        };
+    }
+
+    /**
+     * @param spec «all» або перелік через кому
+     * @return ідентифікатори
+     */
+    public static List&lt;String&gt; parse(String spec) {
+<span class="pc bpc" id="L39" title="2 of 6 branches missed.">        if (spec == null || spec.isBlank() || &quot;all&quot;.equalsIgnoreCase(spec)) {</span>
+<span class="fc" id="L40">            return ALL;</span>
+        }
+<span class="fc" id="L42">        List&lt;String&gt; ids = List.of(spec.split(&quot;,&quot;)).stream().map(String::trim).toList();</span>
+<span class="fc" id="L43">        ids.forEach(i -&gt; create(i, Map.of(), 0.5));</span>
+<span class="fc" id="L44">        return ids;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CollectionScheduler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.scheduler</a> &gt; <span class="el_source">CollectionScheduler.java</span></div><h1>CollectionScheduler.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.scheduler;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Автоматичне оновлення за розкладом: IODA та статуси зондів Atlas — кожні 10 хв,
+ * результати ping Atlas і RIPEstat — кожні 30 хв. При першому запуску асинхронно
+ * завантажується історія (90 днів).
+ */
+@Component
+@ConditionalOnProperty(prefix = &quot;netpulse.scheduler&quot;, name = &quot;enabled&quot;, havingValue = &quot;true&quot;, matchIfMissing = true)
+public class CollectionScheduler {
+
+<span class="nc" id="L26">    private static final Logger log = LoggerFactory.getLogger(CollectionScheduler.class);</span>
+
+    private final PipelineService pipeline;
+    private final EntityRegistry registry;
+    private final NetPulseProperties props;
+<span class="nc" id="L31">    private final AtomicBoolean ready = new AtomicBoolean(false);</span>
+
+<span class="nc" id="L33">    public CollectionScheduler(PipelineService pipeline, EntityRegistry registry, NetPulseProperties props) {</span>
+<span class="nc" id="L34">        this.pipeline = pipeline;</span>
+<span class="nc" id="L35">        this.registry = registry;</span>
+<span class="nc" id="L36">        this.props = props;</span>
+<span class="nc" id="L37">    }</span>
+
+    /** Початкове завантаження історії після старту застосунку (у фоні). */
+    @Async
+    @EventListener(ApplicationReadyEvent.class)
+    public void onStartup() {
+<span class="nc" id="L43">        registry.ensureEntities();</span>
+<span class="nc bnc" id="L44" title="All 2 branches missed.">        if (props.getScheduler().isBackfill()) {</span>
+<span class="nc" id="L45">            log.info(&quot;Starting history backfill ({} days)&quot;, props.getHistoryDays());</span>
+<span class="nc" id="L46">            pipeline.runBackfill(false).forEach(r -&gt; log.info(&quot;Backfill {}: {} ({} records)&quot;, r.collector(), r.status(), r.records()));</span>
+        }
+<span class="nc" id="L48">        ready.set(true);</span>
+<span class="nc" id="L49">    }</span>
+
+    @Scheduled(cron = &quot;${netpulse.scheduler.ioda-cron:0 */10 * * * *}&quot;, zone = &quot;UTC&quot;)
+    public void ioda() {
+<span class="nc" id="L53">        run(List.of(&quot;ioda&quot;));</span>
+<span class="nc" id="L54">    }</span>
+
+    @Scheduled(cron = &quot;${netpulse.scheduler.atlas-cron:0 2/10 * * * *}&quot;, zone = &quot;UTC&quot;)
+    public void atlas() {
+<span class="nc" id="L58">        run(List.of(&quot;atlas&quot;));</span>
+<span class="nc" id="L59">    }</span>
+
+    @Scheduled(cron = &quot;${netpulse.scheduler.atlas-ping-cron:0 5/30 * * * *}&quot;, zone = &quot;UTC&quot;)
+    public void atlasPing() {
+<span class="nc" id="L63">        run(List.of(&quot;atlas-ping&quot;));</span>
+<span class="nc" id="L64">    }</span>
+
+    @Scheduled(cron = &quot;${netpulse.scheduler.ripestat-cron:0 15/30 * * * *}&quot;, zone = &quot;UTC&quot;)
+    public void ripestat() {
+<span class="nc" id="L68">        run(List.of(&quot;ripestat&quot;));</span>
+<span class="nc" id="L69">    }</span>
+
+    private void run(List&lt;String&gt; names) {
+<span class="nc bnc" id="L72" title="All 2 branches missed.">        if (!ready.get()) {</span>
+<span class="nc" id="L73">            log.debug(&quot;Skipping scheduled run of {}: backfill in progress&quot;, names);</span>
+<span class="nc" id="L74">            return;</span>
+        }
+<span class="nc" id="L76">        pipeline.runIncremental(names).forEach(r -&gt; log.info(&quot;Scheduled {}: {} ({} records)&quot;, r.collector(), r.status(), r.records()));</span>
+<span class="nc" id="L77">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

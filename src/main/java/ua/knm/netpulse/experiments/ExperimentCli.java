@@ -65,7 +65,7 @@ public final class ExperimentCli {
                 Boolean.parseBoolean(a.getOrDefault("sensitivity", "true")),
                 Path.of(a.getOrDefault("ground-truth", "data/ground-truth/incidents.csv")),
                 Duration.ofMinutes(Long.parseLong(a.getOrDefault("tolerance", "30"))),
-                Double.parseDouble(a.getOrDefault("weighted-threshold", "0.75")));
+                Double.parseDouble(a.getOrDefault("weighted-threshold", "NaN")));
         Path out = new ExperimentRunner(cfg).run(SnapshotIO.read(Path.of(snap)));
         System.out.println("Results: " + out.toAbsolutePath());
         return 0;

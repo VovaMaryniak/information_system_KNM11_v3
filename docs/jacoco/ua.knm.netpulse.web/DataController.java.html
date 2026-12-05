@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DataController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web</a> &gt; <span class="el_source">DataController.java</span></div><h1>DataController.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ua.knm.netpulse.analytics.NetworkViewService;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.normalizer.RegionDirectory;
+import ua.knm.netpulse.repository.ProbeRepository;
+import ua.knm.netpulse.web.dto.Dtos;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Довідники, зонди, часові ряди і стан мережі на карті.
+ */
+@RestController
+@RequestMapping(&quot;/api&quot;)
+@Tag(name = &quot;Data&quot;, description = &quot;Сутності, зонди, сигнали, стан мережі&quot;)
+public class DataController {
+
+    private final ProbeRepository probes;
+    private final EntityRegistry registry;
+    private final NetworkViewService view;
+    private final MethodSelector methods;
+
+<span class="fc" id="L44">    public DataController(ProbeRepository probes, EntityRegistry registry, NetworkViewService view, MethodSelector methods) {</span>
+<span class="fc" id="L45">        this.probes = probes;</span>
+<span class="fc" id="L46">        this.registry = registry;</span>
+<span class="fc" id="L47">        this.view = view;</span>
+<span class="fc" id="L48">        this.methods = methods;</span>
+<span class="fc" id="L49">    }</span>
+
+    @GetMapping(&quot;/entities&quot;)
+    @Operation(summary = &quot;Довідник об'єктів моніторингу (країна, області ISO 3166-2:UA, провайдери)&quot;)
+    public List&lt;MonitoredEntity&gt; entities() {
+<span class="fc" id="L54">        return registry.all().stream().sorted(Comparator.comparing(MonitoredEntity::getType).thenComparing(MonitoredEntity::getKey)).toList();</span>
+    }
+
+    @GetMapping(&quot;/signals/catalog&quot;)
+    @Operation(summary = &quot;Каталог сигналів&quot;)
+    public List&lt;Map&lt;String, Object&gt;&gt; catalog() {
+<span class="fc" id="L60">        return Arrays.stream(SignalType.values()).map(s -&gt; {</span>
+<span class="fc" id="L61">            Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L62">            m.put(&quot;key&quot;, s.key());</span>
+<span class="fc" id="L63">            m.put(&quot;source&quot;, s.source());</span>
+<span class="fc" id="L64">            m.put(&quot;label&quot;, s.label());</span>
+<span class="fc" id="L65">            m.put(&quot;orientation&quot;, s.orientation());</span>
+<span class="fc" id="L66">            m.put(&quot;detectable&quot;, s.detectable());</span>
+<span class="fc" id="L67">            return m;</span>
+<span class="fc" id="L68">        }).toList();</span>
+    }
+
+    @GetMapping(&quot;/probes&quot;)
+    @Operation(summary = &quot;Зонди RIPE Atlas з фільтрами за областю, ASN і статусом&quot;)
+    public List&lt;Dtos.ProbeDto&gt; probes(@RequestParam(required = false) String region,
+                                      @RequestParam(required = false) Integer asn,
+                                      @RequestParam(required = false) String status) {
+<span class="fc" id="L76">        return probes.findAll().stream()</span>
+<span class="fc bfc" id="L77" title="All 4 branches covered.">                .filter(p -&gt; region == null || region.equalsIgnoreCase(p.getRegionKey()))</span>
+<span class="fc bfc" id="L78" title="All 4 branches covered.">                .filter(p -&gt; asn == null || asn.equals(p.getAsn()))</span>
+<span class="pc bpc" id="L79" title="1 of 4 branches missed.">                .filter(p -&gt; status == null || status.equalsIgnoreCase(p.getStatus()))</span>
+<span class="fc" id="L80">                .sorted(Comparator.comparing(p -&gt; p.getId()))</span>
+<span class="fc" id="L81">                .map(Dtos.ProbeDto::of).toList();</span>
+    }
+
+    @GetMapping(&quot;/signals&quot;)
+    @Operation(summary = &quot;Часові ряди сутності на сітці 10 хв (сирі й нормалізовані значення)&quot;)
+    public List&lt;Dtos.SeriesDto&gt; signals(@RequestParam String entity,
+                                        @RequestParam(required = false) String signal,
+                                        @RequestParam(required = false) String from,
+                                        @RequestParam(required = false) String to) {
+<span class="fc" id="L90">        Instant t = TimeParams.parse(to, Instant.now());</span>
+<span class="fc" id="L91">        Instant f = TimeParams.parse(from, t.minus(Duration.ofDays(3)));</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (!f.isBefore(t)) {</span>
+<span class="fc" id="L93">            throw new IllegalArgumentException(&quot;'from' must be before 'to'&quot;);</span>
+        }
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">        if (Duration.between(f, t).toDays() &gt; 120) {</span>
+<span class="nc" id="L96">            throw new IllegalArgumentException(&quot;Period is limited to 120 days&quot;);</span>
+        }
+<span class="pc bpc" id="L98" title="1 of 4 branches missed.">        Set&lt;String&gt; sigs = signal == null || signal.isBlank() ? Set.of()</span>
+<span class="fc" id="L99">                : Arrays.stream(signal.split(&quot;,&quot;)).map(String::trim).collect(Collectors.toSet());</span>
+<span class="fc" id="L100">        return view.series(entity, sigs, f, t);</span>
+    }
+
+    @GetMapping(&quot;/map&quot;)
+    @Operation(summary = &quot;Стан мережі в момент часу: індекс здоров'я сутностей, стан зондів, активні події&quot;)
+    public Dtos.MapStateDto map(@RequestParam(required = false) String at,
+                                @RequestParam(required = false) String detector,
+                                @RequestParam(required = false) String fusion) {
+<span class="pc bpc" id="L108" title="1 of 4 branches missed.">        Instant a = at == null || at.isBlank() ? null : TimeParams.parse(at, null);</span>
+<span class="fc" id="L109">        return view.mapState(a, methods.detector(detector), methods.fusion(fusion));</span>
+    }
+
+    @GetMapping(value = &quot;/geo/regions&quot;, produces = &quot;application/geo+json&quot;)
+    @Operation(summary = &quot;Межі областей України (GeoJSON, ISO 3166-2:UA)&quot;)
+    public ResponseEntity&lt;Resource&gt; regions() {
+<span class="fc" id="L115">        return ResponseEntity.ok().contentType(MediaType.parseMediaType(&quot;application/geo+json&quot;))</span>
+<span class="fc" id="L116">                .body(new ClassPathResource(RegionDirectory.GEOJSON));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

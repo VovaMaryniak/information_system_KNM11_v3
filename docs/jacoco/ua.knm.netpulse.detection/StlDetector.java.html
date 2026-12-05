@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StlDetector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.detection</a> &gt; <span class="el_source">StlDetector.java</span></div><h1>StlDetector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.detection;
+
+import ua.knm.netpulse.normalizer.SeasonalBaseline;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Метод 4. Декомпозиція STL (Seasonal-Trend decomposition, Cleveland et al., 1990) у
+ * спрощеному робастному варіанті: замість LOESS використано ковзні медіани/середні.
+ * &lt;pre&gt;
+ * повторити n_inner разів:
+ *   D = Y − T                                  (детрендування)
+ *   C = ковзна медіана по циклічних підрядах D  (n_s циклів)
+ *   L = MA_3(MA_P(MA_P(C)))                     (низькочастотний фільтр)
+ *   S = C − L                                  (сезонна складова)
+ *   T = ковзна медіана (Y − S), вікно P          (тренд)
+ * R = Y − T − S                                (залишок)
+ * &lt;/pre&gt;
+ * Аномалія: {@code R_t &lt; −z·1.4826·MAD(R)} і {@code Y_t &lt; (1 − minDrop)(T_t + S_t)}.
+ */
+public class StlDetector implements AnomalyDetector {
+
+    private final int period;
+    private final int seasonalCycles;
+    private final int innerLoops;
+    private final double z;
+    private final double minDrop;
+    private final IntervalExtractor extractor;
+
+    /**
+     * @param period         довжина сезону в слотах (144 = доба при кроці 10 хв)
+     * @param seasonalCycles кількість циклів у вікні згладжування сезонних підрядів
+     * @param z              поріг для залишку в одиницях робастного σ
+     * @param minDrop        мінімальне відносне падіння
+     * @param extractor      правила побудови інтервалів
+     */
+<span class="fc" id="L38">    public StlDetector(int period, int seasonalCycles, double z, double minDrop, IntervalExtractor extractor) {</span>
+<span class="fc" id="L39">        this.period = period;</span>
+<span class="fc" id="L40">        this.seasonalCycles = seasonalCycles;</span>
+<span class="fc" id="L41">        this.innerLoops = 2;</span>
+<span class="fc" id="L42">        this.z = z;</span>
+<span class="fc" id="L43">        this.minDrop = minDrop;</span>
+<span class="fc" id="L44">        this.extractor = extractor;</span>
+<span class="fc" id="L45">    }</span>
+
+    @Override
+    public String id() {
+<span class="fc" id="L49">        return &quot;stl&quot;;</span>
+    }
+
+    @Override
+    public String label() {
+<span class="fc" id="L54">        return &quot;STL-декомпозиція (залишок)&quot;;</span>
+    }
+
+    /** Результат декомпозиції. */
+<span class="fc" id="L58">    public record Decomposition(double[] trend, double[] seasonal, double[] residual) {</span>
+    }
+
+    /**
+     * Розкладає ряд на тренд, сезонну складову і залишок.
+     *
+     * @param y ряд (пропуски заповнюються лінійною інтерполяцією)
+     * @return компоненти
+     */
+    public Decomposition decompose(double[] y) {
+<span class="fc" id="L68">        int n = y.length;</span>
+<span class="fc" id="L69">        double[] filled = interpolate(y);</span>
+<span class="fc" id="L70">        double[] trend = new double[n];</span>
+<span class="fc" id="L71">        double[] seasonal = new double[n];</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        for (int it = 0; it &lt; innerLoops; it++) {</span>
+<span class="fc" id="L73">            double[] d = new double[n];</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L75">                d[i] = filled[i] - trend[i];</span>
+            }
+<span class="fc" id="L77">            double[] c = cycleSubseriesMedian(d);</span>
+<span class="fc" id="L78">            double[] l = movingAverage(movingAverage(movingAverage(c, period), period), 3);</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L80">                seasonal[i] = c[i] - l[i];</span>
+            }
+<span class="fc" id="L82">            double[] ds = new double[n];</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L84">                ds[i] = filled[i] - seasonal[i];</span>
+            }
+<span class="fc" id="L86">            trend = movingMedian(ds, period + 1);</span>
+        }
+<span class="fc" id="L88">        double[] r = new double[n];</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            r[i] = Double.isNaN(y[i]) ? Double.NaN : y[i] - trend[i] - seasonal[i];</span>
+        }
+<span class="fc" id="L92">        return new Decomposition(trend, seasonal, r);</span>
+    }
+
+    @Override
+    public List&lt;Anomaly&gt; detect(double[] y, int evalFrom) {
+<span class="fc" id="L97">        int n = y.length;</span>
+<span class="fc" id="L98">        boolean[] flags = new boolean[n];</span>
+<span class="fc" id="L99">        double[] expected = new double[n];</span>
+<span class="fc" id="L100">        double[] score = new double[n];</span>
+<span class="fc bfc" id="L101" title="All 4 branches covered.">        if (Arrays.stream(y).filter(x -&gt; !Double.isNaN(x)).count() &lt; 2L * period) {</span>
+<span class="fc" id="L102">            return List.of();</span>
+        }
+<span class="fc" id="L104">        Decomposition d = decompose(y);</span>
+<span class="fc" id="L105">        double madR = mad(d.residual());</span>
+<span class="fc" id="L106">        double sigma = Math.max(1.4826 * madR, 1e-9);</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L108">            expected[i] = d.trend()[i] + d.seasonal()[i];</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">            if (Double.isNaN(y[i])) {</span>
+<span class="fc" id="L110">                score[i] = Double.NaN;</span>
+<span class="fc" id="L111">                continue;</span>
+            }
+<span class="fc" id="L113">            double zi = d.residual()[i] / Math.max(sigma, 0.01 * Math.abs(expected[i]));</span>
+<span class="fc" id="L114">            score[i] = zi;</span>
+<span class="fc bfc" id="L115" title="All 4 branches covered.">            flags[i] = zi &lt; -z &amp;&amp; y[i] &lt; (1 - minDrop) * expected[i];</span>
+        }
+<span class="fc" id="L117">        return extractor.extract(flags, y, expected, score, evalFrom);</span>
+    }
+
+    private double[] cycleSubseriesMedian(double[] d) {
+<span class="fc" id="L121">        int n = d.length;</span>
+<span class="fc" id="L122">        double[] out = new double[n];</span>
+<span class="fc" id="L123">        int half = seasonalCycles / 2;</span>
+<span class="fc" id="L124">        double[] buf = new double[seasonalCycles + 1];</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L126">            int m = 0;</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">            for (int k = -half; k &lt;= half; k++) {</span>
+<span class="fc" id="L128">                int j = i + k * period;</span>
+<span class="fc bfc" id="L129" title="All 4 branches covered.">                if (j &gt;= 0 &amp;&amp; j &lt; n) {</span>
+<span class="fc" id="L130">                    buf[m++] = d[j];</span>
+                }
+            }
+<span class="fc" id="L133">            out[i] = SeasonalBaseline.Stats.median(buf, m);</span>
+        }
+<span class="fc" id="L135">        return out;</span>
+    }
+
+    static double[] movingAverage(double[] x, int w) {
+<span class="fc" id="L139">        int n = x.length;</span>
+<span class="fc" id="L140">        double[] out = new double[n];</span>
+<span class="fc" id="L141">        double[] prefix = new double[n + 1];</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L143">            prefix[i + 1] = prefix[i] + x[i];</span>
+        }
+<span class="fc" id="L145">        int half = w / 2;</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L147">            int a = Math.max(0, i - half);</span>
+<span class="fc" id="L148">            int b = Math.min(n, i - half + w);</span>
+<span class="pc bpc" id="L149" title="1 of 2 branches missed.">            if (b &lt;= a) {</span>
+<span class="nc" id="L150">                b = Math.min(n, a + 1);</span>
+            }
+<span class="fc" id="L152">            out[i] = (prefix[b] - prefix[a]) / (b - a);</span>
+        }
+<span class="fc" id="L154">        return out;</span>
+    }
+
+    static double[] movingMedian(double[] x, int w) {
+<span class="fc" id="L158">        int n = x.length;</span>
+<span class="fc" id="L159">        double[] out = new double[n];</span>
+<span class="fc" id="L160">        int half = w / 2;</span>
+<span class="fc" id="L161">        double[] buf = new double[w];</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L163">            int a = Math.max(0, i - half);</span>
+<span class="fc" id="L164">            int b = Math.min(n, i + half + 1);</span>
+<span class="fc" id="L165">            System.arraycopy(x, a, buf, 0, b - a);</span>
+<span class="fc" id="L166">            out[i] = SeasonalBaseline.Stats.median(buf, b - a);</span>
+        }
+<span class="fc" id="L168">        return out;</span>
+    }
+
+    static double[] interpolate(double[] y) {
+<span class="fc" id="L172">        int n = y.length;</span>
+<span class="fc" id="L173">        double[] out = Arrays.copyOf(y, n);</span>
+<span class="fc" id="L174">        int last = -1;</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (Double.isNaN(out[i])) {</span>
+<span class="fc" id="L177">                continue;</span>
+            }
+<span class="fc bfc" id="L179" title="All 2 branches covered.">            if (last == -1) {</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">                for (int k = 0; k &lt; i; k++) {</span>
+<span class="fc" id="L181">                    out[k] = out[i];</span>
+                }
+<span class="fc bfc" id="L183" title="All 2 branches covered.">            } else if (i - last &gt; 1) {</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">                for (int k = last + 1; k &lt; i; k++) {</span>
+<span class="fc" id="L185">                    out[k] = out[last] + (out[i] - out[last]) * (k - last) / (i - last);</span>
+                }
+            }
+<span class="fc" id="L188">            last = i;</span>
+        }
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (last == -1) {</span>
+<span class="fc" id="L191">            Arrays.fill(out, 0);</span>
+        } else {
+<span class="fc bfc" id="L193" title="All 2 branches covered.">            for (int k = last + 1; k &lt; n; k++) {</span>
+<span class="fc" id="L194">                out[k] = out[last];</span>
+            }
+        }
+<span class="fc" id="L197">        return out;</span>
+    }
+
+    private static double mad(double[] r) {
+<span class="fc" id="L201">        double med = SeasonalBaseline.Stats.nanMedian(r);</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        double[] dev = Arrays.stream(r).filter(x -&gt; !Double.isNaN(x)).map(x -&gt; Math.abs(x - med)).toArray();</span>
+<span class="fc" id="L203">        return SeasonalBaseline.Stats.median(dev, dev.length);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

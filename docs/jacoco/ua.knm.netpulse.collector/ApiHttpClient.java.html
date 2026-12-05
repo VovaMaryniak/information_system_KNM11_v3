@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApiHttpClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.collector</a> &gt; <span class="el_source">ApiHttpClient.java</span></div><h1>ApiHttpClient.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.collector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.retry.backoff.ExponentialBackOffPolicy;
+import org.springframework.retry.policy.SimpleRetryPolicy;
+import org.springframework.retry.support.RetryTemplate;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import ua.knm.netpulse.config.NetPulseProperties;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Тонка обгортка над {@link RestClient} для відкритих API: таймаути, повторні спроби
+ * з експоненційною затримкою (Spring Retry) для 5xx/429/мережевих помилок і мінімальний
+ * інтервал між запитами для дотримання rate limit. Ключі та токени не використовуються.
+ */
+public class ApiHttpClient {
+
+<span class="fc" id="L29">    private static final Logger log = LoggerFactory.getLogger(ApiHttpClient.class);</span>
+
+    private final String name;
+    private final RestClient client;
+    private final RetryTemplate retry;
+    private final ObjectMapper mapper;
+    private final long minIntervalMs;
+<span class="fc" id="L36">    private final AtomicInteger requestCount = new AtomicInteger();</span>
+    private long lastRequestAt;
+
+    /**
+     * @param name   назва джерела (для журналу)
+     * @param cfg    налаштування HTTP
+     * @param mapper Jackson
+     */
+<span class="fc" id="L44">    public ApiHttpClient(String name, NetPulseProperties.Http cfg, ObjectMapper mapper) {</span>
+<span class="fc" id="L45">        this.name = name;</span>
+<span class="fc" id="L46">        this.mapper = mapper;</span>
+<span class="fc" id="L47">        this.minIntervalMs = cfg.getMinInterval().toMillis();</span>
+<span class="fc" id="L48">        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();</span>
+<span class="fc" id="L49">        rf.setConnectTimeout((int) cfg.getConnectTimeout().toMillis());</span>
+<span class="fc" id="L50">        rf.setReadTimeout((int) cfg.getReadTimeout().toMillis());</span>
+<span class="fc" id="L51">        this.client = RestClient.builder()</span>
+<span class="fc" id="L52">                .baseUrl(cfg.getBaseUrl())</span>
+<span class="fc" id="L53">                .requestFactory(rf)</span>
+<span class="fc" id="L54">                .defaultHeader(&quot;User-Agent&quot;, &quot;UA-NetPulse/1.0 (academic research; read-only)&quot;)</span>
+<span class="fc" id="L55">                .defaultHeader(&quot;Accept&quot;, &quot;application/json&quot;)</span>
+<span class="fc" id="L56">                .build();</span>
+<span class="fc" id="L57">        this.retry = buildRetry(cfg);</span>
+<span class="fc" id="L58">    }</span>
+
+    private static RetryTemplate buildRetry(NetPulseProperties.Http cfg) {
+<span class="fc" id="L61">        RetryTemplate t = new RetryTemplate();</span>
+<span class="fc" id="L62">        SimpleRetryPolicy policy = new SimpleRetryPolicy(cfg.getMaxAttempts(), Map.of(</span>
+<span class="fc" id="L63">                HttpServerErrorException.class, true,</span>
+<span class="fc" id="L64">                ResourceAccessException.class, true,</span>
+<span class="fc" id="L65">                TooManyRequestsException.class, true,</span>
+<span class="fc" id="L66">                HttpClientErrorException.class, false), true);</span>
+<span class="fc" id="L67">        t.setRetryPolicy(policy);</span>
+<span class="fc" id="L68">        ExponentialBackOffPolicy backOff = new ExponentialBackOffPolicy();</span>
+<span class="fc" id="L69">        backOff.setInitialInterval(Math.max(1, cfg.getBackoff().toMillis()));</span>
+<span class="fc" id="L70">        backOff.setMultiplier(2.0);</span>
+<span class="fc" id="L71">        backOff.setMaxInterval(60_000);</span>
+<span class="fc" id="L72">        t.setBackOffPolicy(backOff);</span>
+<span class="fc" id="L73">        return t;</span>
+    }
+
+    /**
+     * Виконує GET і повертає JSON-дерево.
+     *
+     * @param uri відносний URI з параметрами
+     * @return корінь JSON
+     */
+    public JsonNode getJson(String uri) {
+<span class="fc" id="L83">        String body = retry.execute(ctx -&gt; {</span>
+<span class="fc" id="L84">            throttle();</span>
+<span class="fc" id="L85">            requestCount.incrementAndGet();</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">            if (ctx.getRetryCount() &gt; 0) {</span>
+<span class="fc" id="L87">                log.warn(&quot;[{}] retry #{} for {}&quot;, name, ctx.getRetryCount(), uri);</span>
+            }
+<span class="fc" id="L89">            return client.get().uri(uri)</span>
+<span class="fc" id="L90">                    .retrieve()</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">                    .onStatus(s -&gt; s.value() == 429, (req, resp) -&gt; {</span>
+<span class="fc" id="L92">                        throw new TooManyRequestsException(name + &quot;: HTTP 429 for &quot; + uri);</span>
+                    })
+<span class="fc" id="L94">                    .onStatus(HttpStatusCode::is4xxClientError, (req, resp) -&gt; {</span>
+<span class="fc" id="L95">                        throw new HttpClientErrorException(resp.getStatusCode(), name + &quot;: client error for &quot; + uri);</span>
+                    })
+<span class="fc" id="L97">                    .body(String.class);</span>
+        });
+        try {
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">            return mapper.readTree(body == null ? &quot;null&quot; : body);</span>
+<span class="nc" id="L101">        } catch (IOException e) {</span>
+<span class="nc" id="L102">            throw new CollectorException(name + &quot;: invalid JSON from &quot; + uri, e);</span>
+        }
+    }
+
+    private synchronized void throttle() {
+<span class="fc" id="L107">        long now = System.currentTimeMillis();</span>
+<span class="fc" id="L108">        long wait = lastRequestAt + minIntervalMs - now;</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">        if (wait &gt; 0) {</span>
+            try {
+<span class="nc" id="L111">                Thread.sleep(wait);</span>
+<span class="nc" id="L112">            } catch (InterruptedException e) {</span>
+<span class="nc" id="L113">                Thread.currentThread().interrupt();</span>
+<span class="nc" id="L114">                throw new CollectorException(name + &quot;: interrupted while throttling&quot;, e);</span>
+<span class="nc" id="L115">            }</span>
+        }
+<span class="fc" id="L117">        lastRequestAt = System.currentTimeMillis();</span>
+<span class="fc" id="L118">    }</span>
+
+    /** @return кількість виконаних запитів і скидання лічильника */
+    public int drainRequestCount() {
+<span class="fc" id="L122">        return requestCount.getAndSet(0);</span>
+    }
+
+    /** Помилка «занадто багато запитів» — підлягає повтору. */
+    public static class TooManyRequestsException extends RuntimeException {
+        public TooManyRequestsException(String message) {
+<span class="fc" id="L128">            super(message);</span>
+<span class="fc" id="L129">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

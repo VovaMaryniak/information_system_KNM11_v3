@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SignalType.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">SignalType.java</span></div><h1>SignalType.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Каталог сигналів, які збирає система. Кожен сигнал має джерело, орієнтацію
+ * (чи погіршення означає падіння, чи зростання значення) та спосіб агрегації
+ * при вирівнюванні на єдину сітку.
+ */
+<span class="fc" id="L12">public enum SignalType {</span>
+<span class="fc" id="L13">    IODA_BGP(&quot;ioda.bgp&quot;, Source.IODA, &quot;IODA BGP (видимі /24)&quot;, Orientation.DROP, Aggregation.MEAN, true),</span>
+<span class="fc" id="L14">    IODA_ACTIVE(&quot;ioda.active&quot;, Source.IODA, &quot;IODA Active Probing&quot;, Orientation.DROP, Aggregation.MEAN, true),</span>
+<span class="fc" id="L15">    IODA_TELESCOPE(&quot;ioda.telescope&quot;, Source.IODA, &quot;IODA Telescope (Merit NT)&quot;, Orientation.DROP, Aggregation.MEAN, true),</span>
+<span class="fc" id="L16">    IODA_GTR(&quot;ioda.gtr&quot;, Source.IODA, &quot;Google Transparency Report&quot;, Orientation.DROP, Aggregation.MEAN, true),</span>
+<span class="fc" id="L17">    ATLAS_ONLINE(&quot;atlas.online&quot;, Source.ATLAS, &quot;RIPE Atlas: частка онлайн-зондів&quot;, Orientation.DROP, Aggregation.MEAN, true),</span>
+<span class="fc" id="L18">    ATLAS_RTT(&quot;atlas.rtt&quot;, Source.ATLAS, &quot;RIPE Atlas: медіанна RTT до k-root, мс&quot;, Orientation.RISE, Aggregation.MEAN, true),</span>
+<span class="fc" id="L19">    ATLAS_LOSS(&quot;atlas.loss&quot;, Source.ATLAS, &quot;RIPE Atlas: втрати пакетів, %&quot;, Orientation.RISE, Aggregation.MEAN, true),</span>
+<span class="fc" id="L20">    RIPE_VISIBILITY(&quot;ripe.visibility&quot;, Source.RIPESTAT, &quot;RIPEstat: видимість префіксів (частка пірів RIS)&quot;, Orientation.DROP, Aggregation.LAST, true),</span>
+<span class="fc" id="L21">    RIPE_PREFIXES(&quot;ripe.prefixes&quot;, Source.RIPESTAT, &quot;RIPEstat: кількість видимих префіксів&quot;, Orientation.DROP, Aggregation.LAST, true),</span>
+<span class="fc" id="L22">    RIPE_UPDATES(&quot;ripe.updates&quot;, Source.RIPESTAT, &quot;RIPEstat: BGP-оновлення за 10 хв&quot;, Orientation.RISE, Aggregation.SUM, false);</span>
+
+    /** Напрям, у якому зміна сигналу означає погіршення зв'язку. */
+<span class="fc" id="L25">    public enum Orientation { DROP, RISE }</span>
+
+    /** Спосіб агрегації значень, що потрапили в один слот сітки. */
+<span class="fc" id="L28">    public enum Aggregation { MEAN, LAST, SUM }</span>
+
+    private final String key;
+    private final Source source;
+    private final String label;
+    private final Orientation orientation;
+    private final Aggregation aggregation;
+    private final boolean detectable;
+
+<span class="fc" id="L37">    SignalType(String key, Source source, String label, Orientation orientation, Aggregation aggregation, boolean detectable) {</span>
+<span class="fc" id="L38">        this.key = key;</span>
+<span class="fc" id="L39">        this.source = source;</span>
+<span class="fc" id="L40">        this.label = label;</span>
+<span class="fc" id="L41">        this.orientation = orientation;</span>
+<span class="fc" id="L42">        this.aggregation = aggregation;</span>
+<span class="fc" id="L43">        this.detectable = detectable;</span>
+<span class="fc" id="L44">    }</span>
+
+<span class="fc" id="L46">    public String key() { return key; }</span>
+<span class="fc" id="L47">    public Source source() { return source; }</span>
+<span class="fc" id="L48">    public String label() { return label; }</span>
+<span class="fc" id="L49">    public Orientation orientation() { return orientation; }</span>
+<span class="fc" id="L50">    public Aggregation aggregation() { return aggregation; }</span>
+<span class="fc" id="L51">    public boolean detectable() { return detectable; }</span>
+
+    /**
+     * Перетворює сире значення на «показник здоров'я», для якого погіршення завжди є падінням.
+     * Для втрат використовується {@code 100 - loss}, для RTT — {@code 1000 / rtt}.
+     *
+     * @param raw сире значення
+     * @return значення, орієнтоване на падіння
+     */
+    public double healthValue(double raw) {
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (Double.isNaN(raw)) {</span>
+<span class="fc" id="L62">            return Double.NaN;</span>
+        }
+<span class="fc bfc" id="L64" title="All 3 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L65">            case ATLAS_LOSS -&gt; 100.0 - raw;</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">            case ATLAS_RTT -&gt; raw &lt;= 0 ? Double.NaN : 1000.0 / raw;</span>
+<span class="fc" id="L67">            default -&gt; raw;</span>
+        };
+    }
+
+    /**
+     * Пошук сигналу за ключем.
+     *
+     * @param key ключ, напр. {@code ioda.bgp}
+     * @return сигнал, якщо відомий
+     */
+    public static Optional&lt;SignalType&gt; byKey(String key) {
+<span class="fc" id="L78">        return Arrays.stream(values()).filter(s -&gt; s.key.equals(key)).findFirst();</span>
+    }
+
+    /**
+     * @return сигнали, придатні для виявлення відключень
+     */
+    public static List&lt;SignalType&gt; detectableSignals() {
+<span class="nc" id="L85">        return Arrays.stream(values()).filter(SignalType::detectable).toList();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

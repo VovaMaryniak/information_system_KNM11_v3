@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RipeStatCollector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.collector</a> &gt; <span class="el_source">RipeStatCollector.java</span></div><h1>RipeStatCollector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.collector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.collector.dto.RawObservation;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.normalizer.ProviderDirectory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Колектор RIPEstat Data API (без ключа; параметр {@code sourceapp} ідентифікує застосунок).
+ * Для кожного провайдера:
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code as-overview} — офіційна назва власника ASN (кешується);&lt;/li&gt;
+ *   &lt;li&gt;{@code routing-history} — часові лінії видимості префіксів (гранулярність 8 год) →
+ *       сигнали {@code ripe.prefixes} і {@code ripe.visibility};&lt;/li&gt;
+ *   &lt;li&gt;{@code routing-status} — поточна видимість (доповнює кінець ряду);&lt;/li&gt;
+ *   &lt;li&gt;{@code bgp-update-activity} — кількість BGP-оновлень за 10 хв → {@code ripe.updates}.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Довідник {@code country-resource-list} (ASN і префікси України) кешується на добу.
+ */
+@Component
+public class RipeStatCollector implements SignalCollector {
+
+<span class="fc" id="L40">    private static final Logger log = LoggerFactory.getLogger(RipeStatCollector.class);</span>
+    private static final int HISTORY_STEP = 3600;
+
+    private final NetPulseProperties props;
+    private final ApiHttpClient http;
+    private final ProviderDirectory providers;
+    private final EntityRegistry registry;
+<span class="fc" id="L47">    private final Map&lt;String, Object&gt; countryResources = new ConcurrentHashMap&lt;&gt;();</span>
+    private Instant countryResourcesAt;
+
+<span class="fc" id="L50">    public RipeStatCollector(NetPulseProperties props, ObjectMapper mapper, ProviderDirectory providers, EntityRegistry registry) {</span>
+<span class="fc" id="L51">        this.props = props;</span>
+<span class="fc" id="L52">        this.http = new ApiHttpClient(&quot;ripestat&quot;, props.getRipestat(), mapper);</span>
+<span class="fc" id="L53">        this.providers = providers;</span>
+<span class="fc" id="L54">        this.registry = registry;</span>
+<span class="fc" id="L55">    }</span>
+
+    @Override
+    public String name() {
+<span class="fc" id="L59">        return &quot;ripestat&quot;;</span>
+    }
+
+    @Override
+    public Source source() {
+<span class="nc" id="L64">        return Source.RIPESTAT;</span>
+    }
+
+    private String q(String call, String params) {
+<span class="fc" id="L68">        return &quot;/&quot; + call + &quot;/data.json?&quot; + params + &quot;&amp;sourceapp=&quot; + props.getRipestat().getSourceApp();</span>
+    }
+
+    /** Початок вікна для bgp-update-activity: не глибше за {@code updatesHistoryDays} від кінця. */
+    Instant updatesFrom(Instant from, Instant to) {
+<span class="fc" id="L73">        Instant limit = to.minus(Duration.ofDays(props.getRipestat().getUpdatesHistoryDays()));</span>
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">        return from.isBefore(limit) ? limit : from;</span>
+    }
+
+    @Override
+    public CollectedBatch collect(Instant from, Instant to, boolean backfill) {
+<span class="fc" id="L79">        CollectedBatch batch = new CollectedBatch(name());</span>
+<span class="fc" id="L80">        refreshCountryResources(batch);</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (int asn : providers.asns()) {</span>
+<span class="fc" id="L82">            String key = ProviderDirectory.key(asn);</span>
+            try {
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">                if (providers.holder(asn).isEmpty()) {</span>
+<span class="fc" id="L85">                    String holder = parseHolder(http.getJson(q(&quot;as-overview&quot;, &quot;resource=AS&quot; + asn)));</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">                    if (holder != null) {</span>
+<span class="fc" id="L87">                        registry.setHolder(asn, holder);</span>
+                    }
+                }
+<span class="fc" id="L90">                JsonNode hist = http.getJson(q(&quot;routing-history&quot;, &quot;resource=AS&quot; + asn + &quot;&amp;min_peers=&quot;</span>
+<span class="fc" id="L91">                        + props.getRipestat().getMinPeers() + &quot;&amp;starttime=&quot; + from.getEpochSecond() + &quot;&amp;endtime=&quot; + to.getEpochSecond()));</span>
+<span class="fc" id="L92">                batch.observations().addAll(parseRoutingHistory(hist, key, from, to, props.getRipestat().getMinPeers()));</span>
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">                if (!backfill) {</span>
+<span class="fc" id="L94">                    batch.observations().addAll(parseRoutingStatus(http.getJson(q(&quot;routing-status&quot;, &quot;resource=AS&quot; + asn)), key));</span>
+                }
+<span class="nc" id="L96">            } catch (RuntimeException e) {</span>
+<span class="nc" id="L97">                batch.warnings().add(&quot;routing AS&quot; + asn + &quot;: &quot; + e.getMessage());</span>
+<span class="nc" id="L98">                log.warn(&quot;RIPEstat routing AS{} failed: {}&quot;, asn, e.getMessage());</span>
+<span class="fc" id="L99">            }</span>
+<span class="fc" id="L100">            Duration chunk = props.getRipestat().getUpdatesChunk();</span>
+<span class="fc" id="L101">            Instant updatesFrom = updatesFrom(from, to);</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">            for (Instant a = updatesFrom; a.isBefore(to); a = a.plus(chunk)) {</span>
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">                Instant b = a.plus(chunk).isAfter(to) ? to : a.plus(chunk);</span>
+                try {
+<span class="fc" id="L105">                    JsonNode upd = http.getJson(q(&quot;bgp-update-activity&quot;, &quot;resource=AS&quot; + asn + &quot;&amp;starttime=&quot; + a.getEpochSecond()</span>
+<span class="fc" id="L106">                            + &quot;&amp;endtime=&quot; + b.getEpochSecond() + &quot;&amp;max_samples=1000&quot;));</span>
+<span class="fc" id="L107">                    batch.observations().addAll(parseUpdates(upd, key));</span>
+<span class="nc" id="L108">                } catch (RuntimeException e) {</span>
+<span class="nc" id="L109">                    batch.warnings().add(&quot;updates AS&quot; + asn + &quot;: &quot; + e.getMessage());</span>
+<span class="nc" id="L110">                    log.warn(&quot;RIPEstat updates AS{} failed: {}&quot;, asn, e.getMessage());</span>
+<span class="fc" id="L111">                }</span>
+            }
+<span class="fc" id="L113">        }</span>
+<span class="fc" id="L114">        batch.addRequests(http.drainRequestCount());</span>
+<span class="fc" id="L115">        return batch;</span>
+    }
+
+    private void refreshCountryResources(CollectedBatch batch) {
+<span class="pc bpc" id="L119" title="3 of 4 branches missed.">        if (countryResourcesAt != null &amp;&amp; countryResourcesAt.isAfter(Instant.now().minus(Duration.ofDays(1)))) {</span>
+<span class="nc" id="L120">            return;</span>
+        }
+        try {
+<span class="fc" id="L123">            JsonNode r = http.getJson(q(&quot;country-resource-list&quot;, &quot;resource=&quot; + props.getCountry() + &quot;&amp;v4_format=prefix&quot;));</span>
+<span class="fc" id="L124">            JsonNode res = r.path(&quot;data&quot;).path(&quot;resources&quot;);</span>
+<span class="fc" id="L125">            countryResources.put(&quot;asn&quot;, res.path(&quot;asn&quot;).size());</span>
+<span class="fc" id="L126">            countryResources.put(&quot;ipv4&quot;, res.path(&quot;ipv4&quot;).size());</span>
+<span class="fc" id="L127">            countryResources.put(&quot;ipv6&quot;, res.path(&quot;ipv6&quot;).size());</span>
+<span class="fc" id="L128">            countryResources.put(&quot;queryTime&quot;, r.path(&quot;data&quot;).path(&quot;query_time&quot;).asText());</span>
+<span class="fc" id="L129">            countryResourcesAt = Instant.now();</span>
+<span class="nc" id="L130">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L131">            batch.warnings().add(&quot;country-resource-list: &quot; + e.getMessage());</span>
+<span class="nc" id="L132">            log.warn(&quot;RIPEstat country-resource-list failed: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L133">        }</span>
+<span class="fc" id="L134">    }</span>
+
+    /** @return кешована статистика ресурсів країни (кількість ASN і префіксів) */
+    public Map&lt;String, Object&gt; countryResources() {
+<span class="fc" id="L138">        return Map.copyOf(countryResources);</span>
+    }
+
+    static String parseHolder(JsonNode root) {
+<span class="fc" id="L142">        String h = root.path(&quot;data&quot;).path(&quot;holder&quot;).asText(null);</span>
+<span class="pc bpc" id="L143" title="2 of 4 branches missed.">        return h == null || h.isBlank() ? null : h;</span>
+    }
+
+    private static Instant ripeTime(String s) {
+<span class="fc" id="L147">        return LocalDateTime.parse(s).toInstant(ZoneOffset.UTC);</span>
+    }
+
+    /**
+     * Перетворює часові лінії префіксів (routing-history) на погодинні ряди: кількість
+     * видимих префіксів і середня частка full-feed пірів RIS, що їх бачать.
+     *
+     * @return спостереження з кроком 1 год
+     */
+    static List&lt;RawObservation&gt; parseRoutingHistory(JsonNode root, String key, Instant from, Instant to, int minPeers) {
+<span class="fc" id="L157">        JsonNode data = root.path(&quot;data&quot;);</span>
+<span class="fc" id="L158">        double maxV4 = data.path(&quot;latest_max_ff_peers&quot;).path(&quot;v4&quot;).asDouble(1);</span>
+<span class="fc" id="L159">        double maxV6 = data.path(&quot;latest_max_ff_peers&quot;).path(&quot;v6&quot;).asDouble(1);</span>
+<span class="fc" id="L160">        record Span(long start, long end, double ratio) {</span>
+        }
+<span class="fc" id="L162">        List&lt;Span&gt; spans = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L163">        long dataEnd = Long.MIN_VALUE;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (JsonNode origin : data.path(&quot;by_origin&quot;)) {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            for (JsonNode p : origin.path(&quot;prefixes&quot;)) {</span>
+<span class="fc" id="L166">                boolean v6 = p.path(&quot;prefix&quot;).asText().contains(&quot;:&quot;);</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                for (JsonNode t : p.path(&quot;timelines&quot;)) {</span>
+<span class="fc" id="L168">                    double peers = t.path(&quot;full_peers_seeing&quot;).asDouble();</span>
+<span class="pc bpc" id="L169" title="1 of 2 branches missed.">                    if (peers &lt; minPeers) {</span>
+<span class="nc" id="L170">                        continue;</span>
+                    }
+<span class="fc" id="L172">                    long s = ripeTime(t.path(&quot;starttime&quot;).asText()).getEpochSecond();</span>
+<span class="fc" id="L173">                    long e = ripeTime(t.path(&quot;endtime&quot;).asText()).getEpochSecond();</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">                    spans.add(new Span(s, e, Math.min(1.0, peers / (v6 ? maxV6 : maxV4))));</span>
+<span class="fc" id="L175">                    dataEnd = Math.max(dataEnd, e);</span>
+<span class="fc" id="L176">                }</span>
+<span class="fc" id="L177">            }</span>
+<span class="fc" id="L178">        }</span>
+<span class="fc" id="L179">        List&lt;RawObservation&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L180" title="1 of 2 branches missed.">        if (spans.isEmpty()) {</span>
+<span class="nc" id="L181">            return out;</span>
+        }
+<span class="fc" id="L183">        long start = from.getEpochSecond() - Math.floorMod(from.getEpochSecond(), HISTORY_STEP);</span>
+<span class="fc" id="L184">        long end = Math.min(to.getEpochSecond(), dataEnd);</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        for (long t = start; t &lt;= end; t += HISTORY_STEP) {</span>
+<span class="fc" id="L186">            int count = 0;</span>
+<span class="fc" id="L187">            double sum = 0;</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            for (Span s : spans) {</span>
+<span class="fc bfc" id="L189" title="All 4 branches covered.">                if (s.start() &lt;= t &amp;&amp; t &lt;= s.end()) {</span>
+<span class="fc" id="L190">                    count++;</span>
+<span class="fc" id="L191">                    sum += s.ratio();</span>
+                }
+<span class="fc" id="L193">            }</span>
+<span class="fc" id="L194">            Instant ts = Instant.ofEpochSecond(t);</span>
+<span class="fc" id="L195">            out.add(new RawObservation(key, SignalType.RIPE_PREFIXES.key(), ts, count, HISTORY_STEP));</span>
+<span class="pc bpc" id="L196" title="1 of 2 branches missed.">            out.add(new RawObservation(key, SignalType.RIPE_VISIBILITY.key(), ts, count == 0 ? 0 : sum / count, HISTORY_STEP));</span>
+        }
+<span class="fc" id="L198">        return out;</span>
+    }
+
+    /**
+     * Поточна видимість з routing-status (IPv4).
+     *
+     * @return одне спостереження видимості на момент query_time
+     */
+    static List&lt;RawObservation&gt; parseRoutingStatus(JsonNode root, String key) {
+<span class="fc" id="L207">        JsonNode d = root.path(&quot;data&quot;);</span>
+<span class="fc" id="L208">        JsonNode v4 = d.path(&quot;visibility&quot;).path(&quot;v4&quot;);</span>
+<span class="fc" id="L209">        double total = v4.path(&quot;total_ris_peers&quot;).asDouble(0);</span>
+<span class="pc bpc" id="L210" title="2 of 4 branches missed.">        if (total &lt;= 0 || d.path(&quot;query_time&quot;).isMissingNode()) {</span>
+<span class="nc" id="L211">            return List.of();</span>
+        }
+<span class="fc" id="L213">        Instant ts = ripeTime(d.path(&quot;query_time&quot;).asText());</span>
+<span class="fc" id="L214">        return List.of(new RawObservation(key, SignalType.RIPE_VISIBILITY.key(), ts,</span>
+<span class="fc" id="L215">                v4.path(&quot;ris_peers_seeing&quot;).asDouble() / total, HISTORY_STEP));</span>
+    }
+
+    /**
+     * Розбирає bgp-update-activity: сума анонсів і відкликань за інтервал вибірки.
+     *
+     * @return спостереження з кроком вибірки RIPEstat
+     */
+    static List&lt;RawObservation&gt; parseUpdates(JsonNode root, String key) {
+<span class="fc" id="L224">        JsonNode d = root.path(&quot;data&quot;);</span>
+<span class="fc" id="L225">        int step = (int) d.path(&quot;sampling_period&quot;).asDouble(600);</span>
+<span class="fc" id="L226">        List&lt;RawObservation&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        for (JsonNode u : d.path(&quot;updates&quot;)) {</span>
+<span class="fc" id="L228">            double v = u.path(&quot;announcements&quot;).asDouble(0) + u.path(&quot;withdrawals&quot;).asDouble(0);</span>
+<span class="fc" id="L229">            out.add(new RawObservation(key, SignalType.RIPE_UPDATES.key(), ripeTime(u.path(&quot;starttime&quot;).asText()), v, step));</span>
+<span class="fc" id="L230">        }</span>
+<span class="fc" id="L231">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

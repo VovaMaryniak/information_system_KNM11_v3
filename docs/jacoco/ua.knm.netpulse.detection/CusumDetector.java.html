@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CusumDetector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.detection</a> &gt; <span class="el_source">CusumDetector.java</span></div><h1>CusumDetector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.detection;
+
+import ua.knm.netpulse.normalizer.SeasonalBaseline;
+
+import java.util.List;
+
+/**
+ * Метод 3. Односторонній CUSUM на відносному дефіциті {@code x_t = 1 − v_t / b_t}:
+ * {@code S_t = max(0, S_{t−1} + x_t − δ)}; тривога при {@code S_t &gt; h}. Початок події —
+ * останній момент, коли {@code S} був нульовим (оцінка моменту зміни), кінець — перший
+ * «нормальний» слот ({@code x_t &lt; δ}), після чого сума скидається.
+ */
+public class CusumDetector implements AnomalyDetector {
+
+    private final double drift;
+    private final double h;
+    private final SeasonalBaseline baseline;
+    private final IntervalExtractor extractor;
+
+    /**
+     * @param drift     допустимий дрейф δ (частка, 0.05 = 5%)
+     * @param h         поріг тривоги
+     * @param days      глибина історії, днів
+     * @param extractor правила побудови інтервалів
+     */
+<span class="fc" id="L26">    public CusumDetector(double drift, double h, int days, IntervalExtractor extractor) {</span>
+<span class="fc" id="L27">        this.drift = drift;</span>
+<span class="fc" id="L28">        this.h = h;</span>
+<span class="fc" id="L29">        this.baseline = new SeasonalBaseline(144, days, 1);</span>
+<span class="fc" id="L30">        this.extractor = extractor;</span>
+<span class="fc" id="L31">    }</span>
+
+    @Override
+    public String id() {
+<span class="fc" id="L35">        return &quot;cusum&quot;;</span>
+    }
+
+    @Override
+    public String label() {
+<span class="fc" id="L40">        return &quot;CUSUM (накопичений дефіцит)&quot;;</span>
+    }
+
+    @Override
+    public List&lt;Anomaly&gt; detect(double[] v, int evalFrom) {
+<span class="fc" id="L45">        double[] b = baseline.median(v);</span>
+<span class="fc" id="L46">        boolean[] flags = new boolean[v.length];</span>
+<span class="fc" id="L47">        double[] score = new double[v.length];</span>
+<span class="fc" id="L48">        double s = 0;</span>
+<span class="fc" id="L49">        int onset = -1;</span>
+<span class="fc" id="L50">        boolean alarm = false;</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        for (int i = 0; i &lt; v.length; i++) {</span>
+<span class="pc bpc" id="L52" title="1 of 6 branches missed.">            if (Double.isNaN(v[i]) || Double.isNaN(b[i]) || b[i] &lt;= 0) {</span>
+<span class="fc" id="L53">                score[i] = Double.NaN;</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">                if (alarm) {</span>
+<span class="fc" id="L55">                    flags[i] = true;</span>
+                }
+                continue;
+            }
+<span class="fc" id="L59">            double x = 1 - v[i] / b[i];</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (x &lt; drift) {</span>
+<span class="fc" id="L61">                s = 0;</span>
+<span class="fc" id="L62">                onset = -1;</span>
+<span class="fc" id="L63">                alarm = false;</span>
+<span class="fc" id="L64">                score[i] = 0;</span>
+<span class="fc" id="L65">                continue;</span>
+            }
+<span class="fc bfc" id="L67" title="All 2 branches covered.">            if (s == 0) {</span>
+<span class="fc" id="L68">                onset = i;</span>
+            }
+<span class="fc" id="L70">            s += x - drift;</span>
+<span class="fc" id="L71">            score[i] = s;</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            if (s &gt; h) {</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                if (!alarm) {</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">                    for (int k = Math.max(0, onset); k &lt; i; k++) {</span>
+<span class="fc" id="L75">                        flags[k] = true;</span>
+                    }
+                }
+<span class="fc" id="L78">                alarm = true;</span>
+<span class="fc" id="L79">                flags[i] = true;</span>
+            }
+        }
+<span class="fc" id="L82">        return extractor.extract(flags, v, b, score, evalFrom);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

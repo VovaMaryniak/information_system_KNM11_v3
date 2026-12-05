@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OutageAnalyticsService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">OutageAnalyticsService.java</span></div><h1>OutageAnalyticsService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.domain.EntityType;
+import ua.knm.netpulse.domain.EventContribution;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.repository.OutageEventRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Аналітика узгоджених подій: статистика по областях і провайдерах, стійкість провайдерів,
+ * добово-тижневі патерни, порівняння джерел.
+ */
+@Service
+public class OutageAnalyticsService {
+
+    /** Часовий пояс для добових патернів. */
+<span class="fc" id="L34">    public static final ZoneId KYIV = ZoneId.of(&quot;Europe/Kyiv&quot;);</span>
+
+    /** Статистика відключень сутності. */
+<span class="fc" id="L37">    public record EntityStats(String entityKey, String name, int outages, long downtimeMinutes, double meanDurationMinutes,</span>
+                              double medianDurationMinutes, double maxDepth, double meanDepth, double meanConfidence,
+                              double availabilityPct, Double healthIndex, Instant lastOutage) {
+    }
+
+    /** Статистика джерела. */
+<span class="fc" id="L43">    public record SourceStats(Source source, int events, int firstDetections, double firstShare, double meanDelayMinutes,</span>
+                              int uniqueEvents, double uniqueShare) {
+    }
+
+    /** Теплова карта «день тижня × година» (за київським часом). */
+<span class="fc" id="L48">    public record Heatmap(int[][] counts, long[][] downtimeMinutes, List&lt;String&gt; days) {</span>
+    }
+
+    private final OutageEventRepository outages;
+    private final EntityRegistry registry;
+    private final HealthIndexService health;
+
+<span class="fc" id="L55">    public OutageAnalyticsService(OutageEventRepository outages, EntityRegistry registry, HealthIndexService health) {</span>
+<span class="fc" id="L56">        this.outages = outages;</span>
+<span class="fc" id="L57">        this.registry = registry;</span>
+<span class="fc" id="L58">        this.health = health;</span>
+<span class="fc" id="L59">    }</span>
+
+    /**
+     * @return події методу в періоді з мінімальною достовірністю
+     */
+    @Transactional(readOnly = true)
+    public List&lt;OutageEvent&gt; events(String detector, String fusion, Instant from, Instant to, double minConfidence) {
+<span class="fc" id="L66">        return outages.search(detector, fusion, from, to, minConfidence);</span>
+    }
+
+    /**
+     * Статистика по сутностях заданого типу, впорядкована від найменш стійких.
+     *
+     * @return список статистик
+     */
+    @Transactional(readOnly = true)
+    public List&lt;EntityStats&gt; entityStats(EntityType type, String detector, String fusion, Instant from, Instant to, double minConf) {
+<span class="fc" id="L76">        Map&lt;String, List&lt;OutageEvent&gt;&gt; by = events(detector, fusion, from, to, minConf).stream()</span>
+<span class="fc" id="L77">                .collect(Collectors.groupingBy(OutageEvent::getEntityKey));</span>
+<span class="fc" id="L78">        Map&lt;String, HealthIndexService.Health&gt; h = health.compute(null);</span>
+<span class="fc" id="L79">        long period = Math.max(1, Duration.between(from, to).toMinutes());</span>
+<span class="fc" id="L80">        List&lt;EntityStats&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (MonitoredEntity e : registry.byType(type)) {</span>
+<span class="fc" id="L82">            List&lt;OutageEvent&gt; list = by.getOrDefault(e.getKey(), List.of());</span>
+<span class="fc" id="L83">            long down = mergedDowntime(list, from, to);</span>
+<span class="fc" id="L84">            double[] durs = list.stream().mapToDouble(OutageEvent::durationMinutes).sorted().toArray();</span>
+<span class="pc bpc" id="L85" title="1 of 4 branches missed.">            double median = durs.length == 0 ? 0 : durs.length % 2 == 1 ? durs[durs.length / 2]</span>
+<span class="pc" id="L86">                    : (durs[durs.length / 2 - 1] + durs[durs.length / 2]) / 2;</span>
+<span class="fc" id="L87">            out.add(new EntityStats(e.getKey(), e.getNameUk(), list.size(), down,</span>
+<span class="fc" id="L88">                    round(list.stream().mapToLong(OutageEvent::durationMinutes).average().orElse(0)), round(median),</span>
+<span class="fc" id="L89">                    round(list.stream().mapToDouble(OutageEvent::getDepth).max().orElse(0)),</span>
+<span class="fc" id="L90">                    round(list.stream().mapToDouble(OutageEvent::getDepth).average().orElse(0)),</span>
+<span class="fc" id="L91">                    round(list.stream().mapToDouble(OutageEvent::getConfidence).average().orElse(0)),</span>
+<span class="fc" id="L92">                    round(100.0 * (1 - (double) down / period)),</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">                    h.containsKey(e.getKey()) ? h.get(e.getKey()).index() : null,</span>
+<span class="fc" id="L94">                    list.stream().map(OutageEvent::getStart).max(Comparator.naturalOrder()).orElse(null)));</span>
+<span class="fc" id="L95">        }</span>
+<span class="fc" id="L96">        out.sort(Comparator.comparingDouble(EntityStats::availabilityPct).thenComparing(EntityStats::entityKey));</span>
+<span class="fc" id="L97">        return out;</span>
+    }
+
+    /** Сумарний час відключень без подвійного врахування перекриттів. */
+    static long mergedDowntime(List&lt;OutageEvent&gt; list, Instant from, Instant to) {
+<span class="fc" id="L102">        List&lt;long[]&gt; iv = list.stream()</span>
+<span class="fc" id="L103">                .map(o -&gt; new long[]{Math.max(o.getStart().getEpochSecond(), from.getEpochSecond()),</span>
+<span class="fc" id="L104">                        Math.min(o.getEnd().getEpochSecond(), to.getEpochSecond())})</span>
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">                .filter(a -&gt; a[1] &gt; a[0]).sorted(Comparator.comparingLong(a -&gt; a[0])).toList();</span>
+<span class="fc" id="L106">        long total = 0;</span>
+<span class="fc" id="L107">        long cs = -1;</span>
+<span class="fc" id="L108">        long ce = -1;</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        for (long[] a : iv) {</span>
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">            if (a[0] &gt; ce) {</span>
+<span class="fc" id="L111">                total += ce - cs;</span>
+<span class="fc" id="L112">                cs = a[0];</span>
+<span class="fc" id="L113">                ce = a[1];</span>
+            } else {
+<span class="nc" id="L115">                ce = Math.max(ce, a[1]);</span>
+            }
+<span class="fc" id="L117">        }</span>
+<span class="fc" id="L118">        total += ce - cs;</span>
+<span class="fc" id="L119">        return total / 60;</span>
+    }
+
+    /**
+     * Теплова карта відключень (кількість початків і хвилини простою) за київським часом.
+     *
+     * @return матриця 7 × 24
+     */
+    @Transactional(readOnly = true)
+    public Heatmap heatmap(String detector, String fusion, Instant from, Instant to, double minConf, String entity) {
+<span class="fc" id="L129">        int[][] counts = new int[7][24];</span>
+<span class="fc" id="L130">        long[][] minutes = new long[7][24];</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        for (OutageEvent o : events(detector, fusion, from, to, minConf)) {</span>
+<span class="pc bpc" id="L132" title="5 of 6 branches missed.">            if (entity != null &amp;&amp; !entity.isBlank() &amp;&amp; !entity.equals(o.getEntityKey())) {</span>
+<span class="nc" id="L133">                continue;</span>
+            }
+<span class="fc" id="L135">            ZonedDateTime s = o.getStart().atZone(KYIV);</span>
+<span class="fc" id="L136">            counts[s.getDayOfWeek().getValue() - 1][s.getHour()]++;</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            for (Instant t = o.getStart(); t.isBefore(o.getEnd()); t = t.plus(Duration.ofMinutes(10))) {</span>
+<span class="fc" id="L138">                ZonedDateTime z = t.atZone(KYIV);</span>
+<span class="fc" id="L139">                minutes[z.getDayOfWeek().getValue() - 1][z.getHour()] += 10;</span>
+            }
+<span class="fc" id="L141">        }</span>
+<span class="fc" id="L142">        return new Heatmap(counts, minutes, List.of(&quot;Пн&quot;, &quot;Вт&quot;, &quot;Ср&quot;, &quot;Чт&quot;, &quot;Пт&quot;, &quot;Сб&quot;, &quot;Нд&quot;));</span>
+    }
+
+    /**
+     * Порівняння джерел: частка подій, у яких джерело виявило збій першим, середня затримка,
+     * частка подій, видимих лише цьому джерелу.
+     *
+     * @return статистика по джерелах
+     */
+    @Transactional(readOnly = true)
+    public List&lt;SourceStats&gt; sources(String detector, String fusion, Instant from, Instant to, double minConf) {
+<span class="fc" id="L153">        List&lt;OutageEvent&gt; list = outages.searchWithContributions(detector, fusion, from, to).stream()</span>
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">                .filter(o -&gt; o.getConfidence() &gt;= minConf).toList();</span>
+<span class="fc" id="L155">        Map&lt;Source, int[]&gt; agg = new EnumMap&lt;&gt;(Source.class); // events, first, unique</span>
+<span class="fc" id="L156">        Map&lt;Source, List&lt;Long&gt;&gt; delays = new EnumMap&lt;&gt;(Source.class);</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        for (OutageEvent o : list) {</span>
+<span class="fc" id="L158">            Map&lt;Source, Long&gt; minDelay = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">            for (EventContribution c : o.getContributions()) {</span>
+<span class="fc" id="L160">                minDelay.merge(c.getSource(), c.getDelayMinutes(), Math::min);</span>
+<span class="fc" id="L161">            }</span>
+<span class="fc" id="L162">            Set&lt;Source&gt; srcs = minDelay.keySet();</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            for (Source s : srcs) {</span>
+<span class="fc" id="L164">                int[] a = agg.computeIfAbsent(s, x -&gt; new int[3]);</span>
+<span class="fc" id="L165">                a[0]++;</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">                if (s == o.getFirstSource()) {</span>
+<span class="fc" id="L167">                    a[1]++;</span>
+                }
+<span class="pc bpc" id="L169" title="1 of 2 branches missed.">                if (srcs.size() == 1) {</span>
+<span class="nc" id="L170">                    a[2]++;</span>
+                }
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">                if (srcs.size() &gt; 1) {</span>
+<span class="fc" id="L173">                    delays.computeIfAbsent(s, x -&gt; new ArrayList&lt;&gt;()).add(minDelay.get(s));</span>
+                }
+<span class="fc" id="L175">            }</span>
+<span class="fc" id="L176">        }</span>
+<span class="fc" id="L177">        int total = Math.max(1, list.size());</span>
+<span class="fc" id="L178">        List&lt;SourceStats&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L179">        agg.forEach((s, a) -&gt; out.add(new SourceStats(s, a[0], a[1], round((double) a[1] / total), round(</span>
+<span class="fc" id="L180">                delays.getOrDefault(s, List.of()).stream().mapToLong(Long::longValue).average().orElse(0)),</span>
+<span class="pc bpc" id="L181" title="1 of 2 branches missed.">                a[2], round(a[0] == 0 ? 0 : (double) a[2] / a[0]))));</span>
+<span class="fc" id="L182">        return out;</span>
+    }
+
+    private static double round(double v) {
+<span class="fc" id="L186">        return Math.round(v * 100) / 100.0;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

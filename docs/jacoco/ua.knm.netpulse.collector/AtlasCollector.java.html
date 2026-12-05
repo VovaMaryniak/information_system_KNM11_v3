@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AtlasCollector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.collector</a> &gt; <span class="el_source">AtlasCollector.java</span></div><h1>AtlasCollector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.collector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.collector.dto.ProbeInfo;
+import ua.knm.netpulse.collector.dto.ProbeStatusChange;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.Source;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Колектор статусів зондів RIPE Atlas (публічні дані, без ключа):
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code GET /probes/?country_code=UA} — усі зонди країни з координатами, ASN і статусом;&lt;/li&gt;
+ *   &lt;li&gt;{@code GET /measurements/7000/results/} — вбудоване вимірювання з історією
+ *       підключень/відключень зондів (connect/disconnect).&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Частка онлайн-зондів по області/провайдеру будується з цих подій у нормалізаторі.
+ */
+@Component
+public class AtlasCollector implements SignalCollector {
+
+<span class="fc" id="L33">    private static final Logger log = LoggerFactory.getLogger(AtlasCollector.class);</span>
+    private static final int PAGE_SIZE = 500;
+    private static final int ID_BATCH = 50;
+<span class="fc" id="L36">    private static final Duration LOG_CHUNK = Duration.ofDays(30);</span>
+
+    private final NetPulseProperties props;
+    private final ApiHttpClient http;
+
+<span class="fc" id="L41">    public AtlasCollector(NetPulseProperties props, ObjectMapper mapper) {</span>
+<span class="fc" id="L42">        this.props = props;</span>
+<span class="fc" id="L43">        this.http = new ApiHttpClient(&quot;atlas&quot;, props.getAtlas(), mapper);</span>
+<span class="fc" id="L44">    }</span>
+
+    @Override
+    public String name() {
+<span class="fc" id="L48">        return &quot;atlas&quot;;</span>
+    }
+
+    @Override
+    public Source source() {
+<span class="nc" id="L53">        return Source.ATLAS;</span>
+    }
+
+    @Override
+    public CollectedBatch collect(Instant from, Instant to, boolean backfill) {
+<span class="fc" id="L58">        CollectedBatch batch = new CollectedBatch(name());</span>
+<span class="fc" id="L59">        List&lt;ProbeInfo&gt; probes = fetchProbes();</span>
+<span class="fc" id="L60">        batch.probes().addAll(probes);</span>
+<span class="fc" id="L61">        batch.statusChanges().addAll(snapshotChanges(probes));</span>
+
+<span class="fc" id="L63">        List&lt;Long&gt; relevant = probes.stream()</span>
+<span class="fc bfc" id="L64" title="All 4 branches covered.">                .filter(p -&gt; p.lastConnected() != null &amp;&amp; !p.lastConnected().isBefore(from.minus(Duration.ofDays(1))))</span>
+<span class="fc" id="L65">                .map(ProbeInfo::id).toList();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        for (int i = 0; i &lt; relevant.size(); i += ID_BATCH) {</span>
+<span class="fc" id="L67">            String ids = relevant.subList(i, Math.min(relevant.size(), i + ID_BATCH)).stream()</span>
+<span class="fc" id="L68">                    .map(String::valueOf).collect(Collectors.joining(&quot;,&quot;));</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            for (Instant a = from; a.isBefore(to); a = a.plus(LOG_CHUNK)) {</span>
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">                Instant b = a.plus(LOG_CHUNK).isAfter(to) ? to : a.plus(LOG_CHUNK);</span>
+                try {
+<span class="fc" id="L72">                    JsonNode root = http.getJson(&quot;/measurements/&quot; + props.getAtlas().getConnectionMsm() + &quot;/results/?probe_ids=&quot;</span>
+<span class="fc" id="L73">                            + ids + &quot;&amp;start=&quot; + a.getEpochSecond() + &quot;&amp;stop=&quot; + b.getEpochSecond() + &quot;&amp;format=json&quot;);</span>
+<span class="fc" id="L74">                    batch.statusChanges().addAll(parseConnectionLog(root));</span>
+<span class="nc" id="L75">                } catch (RuntimeException e) {</span>
+<span class="nc" id="L76">                    batch.warnings().add(&quot;connection log: &quot; + e.getMessage());</span>
+<span class="nc" id="L77">                    log.warn(&quot;Atlas connection log failed: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L78">                }</span>
+            }
+        }
+<span class="fc" id="L81">        batch.addRequests(http.drainRequestCount());</span>
+<span class="fc" id="L82">        return batch;</span>
+    }
+
+    private List&lt;ProbeInfo&gt; fetchProbes() {
+<span class="fc" id="L86">        List&lt;ProbeInfo&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L87" title="1 of 2 branches missed.">        for (int page = 1; page &lt; 50; page++) {</span>
+<span class="fc" id="L88">            JsonNode root = http.getJson(&quot;/probes/?country_code=&quot; + props.getCountry() + &quot;&amp;page_size=&quot; + PAGE_SIZE + &quot;&amp;page=&quot; + page);</span>
+<span class="fc" id="L89">            out.addAll(parseProbes(root));</span>
+<span class="pc bpc" id="L90" title="2 of 6 branches missed.">            if (root.path(&quot;next&quot;).isNull() || root.path(&quot;next&quot;).isMissingNode() || root.path(&quot;next&quot;).asText().isEmpty()) {</span>
+<span class="nc" id="L91">                break;</span>
+            }
+        }
+<span class="fc" id="L94">        log.info(&quot;Atlas: {} probes in {}&quot;, out.size(), props.getCountry());</span>
+<span class="fc" id="L95">        return out;</span>
+    }
+
+    /**
+     * Розбирає сторінку {@code /probes/}.
+     *
+     * @param root JSON
+     * @return зонди
+     */
+    static List&lt;ProbeInfo&gt; parseProbes(JsonNode root) {
+<span class="fc" id="L105">        List&lt;ProbeInfo&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        for (JsonNode p : root.path(&quot;results&quot;)) {</span>
+<span class="fc" id="L107">            JsonNode coords = p.path(&quot;geometry&quot;).path(&quot;coordinates&quot;);</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">            Double lon = coords.isArray() &amp;&amp; coords.size() == 2 ? coords.get(0).asDouble() : null;</span>
+<span class="pc bpc" id="L109" title="2 of 4 branches missed.">            Double lat = coords.isArray() &amp;&amp; coords.size() == 2 ? coords.get(1).asDouble() : null;</span>
+<span class="fc" id="L110">            Integer asn = null;</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            if (p.path(&quot;asn_v4&quot;).isNumber()) {</span>
+<span class="fc" id="L112">                asn = p.path(&quot;asn_v4&quot;).asInt();</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">            } else if (p.path(&quot;asn_v6&quot;).isNumber()) {</span>
+<span class="fc" id="L114">                asn = p.path(&quot;asn_v6&quot;).asInt();</span>
+            }
+<span class="fc" id="L116">            out.add(new ProbeInfo(p.path(&quot;id&quot;).asLong(), asn, lat, lon,</span>
+<span class="fc" id="L117">                    p.path(&quot;status&quot;).path(&quot;name&quot;).asText(),</span>
+<span class="fc" id="L118">                    epoch(p.path(&quot;status_since&quot;)),</span>
+<span class="fc" id="L119">                    epoch(p.path(&quot;last_connected&quot;)),</span>
+<span class="fc" id="L120">                    p.path(&quot;description&quot;).asText(null),</span>
+<span class="fc" id="L121">                    p.path(&quot;is_anchor&quot;).asBoolean(false)));</span>
+<span class="fc" id="L122">        }</span>
+<span class="fc" id="L123">        return out;</span>
+    }
+
+    private static Instant epoch(JsonNode n) {
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        return n.isNumber() ? Instant.ofEpochSecond(n.asLong()) : null;</span>
+    }
+
+    /**
+     * Знімок статусу: момент останньої зміни стану ({@code status_since}) для зондів
+     * у стані Connected/Disconnected — доповнює журнал підключень.
+     */
+    static List&lt;ProbeStatusChange&gt; snapshotChanges(List&lt;ProbeInfo&gt; probes) {
+<span class="fc" id="L135">        List&lt;ProbeStatusChange&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        for (ProbeInfo p : probes) {</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            if (p.statusSince() == null) {</span>
+<span class="fc" id="L138">                continue;</span>
+            }
+<span class="fc bfc" id="L140" title="All 2 branches covered.">            if (&quot;Connected&quot;.equals(p.status())) {</span>
+<span class="fc" id="L141">                out.add(new ProbeStatusChange(p.id(), p.statusSince(), true, ProbeStatusEvent.ORIGIN_SNAPSHOT));</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">            } else if (&quot;Disconnected&quot;.equals(p.status())) {</span>
+<span class="fc" id="L143">                out.add(new ProbeStatusChange(p.id(), p.statusSince(), false, ProbeStatusEvent.ORIGIN_SNAPSHOT));</span>
+            }
+<span class="fc" id="L145">        }</span>
+<span class="fc" id="L146">        return out;</span>
+    }
+
+    /**
+     * Розбирає результати вимірювання 7000 (події connect/disconnect).
+     *
+     * @param root масив результатів
+     * @return зміни стану
+     */
+    static List&lt;ProbeStatusChange&gt; parseConnectionLog(JsonNode root) {
+<span class="fc" id="L156">        List&lt;ProbeStatusChange&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        for (JsonNode r : root) {</span>
+<span class="fc" id="L158">            String ev = r.path(&quot;event&quot;).asText();</span>
+<span class="pc bpc" id="L159" title="1 of 4 branches missed.">            if (!&quot;connect&quot;.equals(ev) &amp;&amp; !&quot;disconnect&quot;.equals(ev)) {</span>
+<span class="nc" id="L160">                continue;</span>
+            }
+<span class="fc" id="L162">            out.add(new ProbeStatusChange(r.path(&quot;prb_id&quot;).asLong(), Instant.ofEpochSecond(r.path(&quot;timestamp&quot;).asLong()),</span>
+<span class="fc" id="L163">                    &quot;connect&quot;.equals(ev), ProbeStatusEvent.ORIGIN_CONNECTION_LOG));</span>
+<span class="fc" id="L164">        }</span>
+<span class="fc" id="L165">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

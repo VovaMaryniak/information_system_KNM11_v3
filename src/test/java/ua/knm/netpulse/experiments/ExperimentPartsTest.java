@@ -43,6 +43,15 @@ class ExperimentPartsTest {
         Files.writeString(f, "start_utc,end_utc,entities,description,reference\n2023-12-12T04:00,2023-12-13T00:00,AS15895;UA,Kyivstar,https://x\n");
         assertThat(GroundTruth.manual(f)).hasSize(2).allMatch(i -> i.origin().equals("manual"));
         assertThat(GroundTruth.manual(tmp.resolve("missing.csv"))).isEmpty();
+        Path g = tmp.resolve("g.csv");
+        Files.writeString(g, "# коментар\n# ще коментар\nstart_utc,end_utc,entities,description,reference\n\n"
+                + "2026-10-01T04:00:00Z,2026-10-01 06:00,UA-30,x,\n");
+        assertThat(GroundTruth.manual(g)).singleElement()
+                .satisfies(i -> assertThat(i.end()).isEqualTo(Instant.parse("2026-10-01T06:00:00Z")));
+        assertThat(GroundTruth.manual(tmp.resolve("missing.csv"))).isEmpty();
+        Files.writeString(g, "start_utc,end_utc,entities\nyesterday,today,UA\n");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> GroundTruth.manual(g)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("yesterday");
     }
 
     @Test

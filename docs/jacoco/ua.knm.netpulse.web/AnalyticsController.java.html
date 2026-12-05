@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AnalyticsController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web</a> &gt; <span class="el_source">AnalyticsController.java</span></div><h1>AnalyticsController.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ua.knm.netpulse.analytics.HealthIndexService;
+import ua.knm.netpulse.analytics.OutageAnalyticsService;
+import ua.knm.netpulse.domain.EntityType;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+
+/**
+ * Аналітика: рейтинг провайдерів, статистика областей, порівняння джерел, теплова карта.
+ */
+@RestController
+@RequestMapping(&quot;/api/analytics&quot;)
+@Tag(name = &quot;Analytics&quot;, description = &quot;Статистика відключень, стійкість, патерни, порівняння джерел&quot;)
+public class AnalyticsController {
+
+    private final OutageAnalyticsService analytics;
+    private final HealthIndexService health;
+    private final MethodSelector methods;
+
+<span class="fc" id="L30">    public AnalyticsController(OutageAnalyticsService analytics, HealthIndexService health, MethodSelector methods) {</span>
+<span class="fc" id="L31">        this.analytics = analytics;</span>
+<span class="fc" id="L32">        this.health = health;</span>
+<span class="fc" id="L33">        this.methods = methods;</span>
+<span class="fc" id="L34">    }</span>
+
+    private Instant to(String to) {
+<span class="fc" id="L37">        return TimeParams.parse(to, Instant.now());</span>
+    }
+
+    private Instant from(String from, Instant to) {
+<span class="fc" id="L41">        return TimeParams.parse(from, to.minus(Duration.ofDays(30)));</span>
+    }
+
+    @GetMapping(&quot;/providers&quot;)
+    @Operation(summary = &quot;Стійкість провайдерів: кількість і тривалість відключень, доступність, індекс здоров'я&quot;)
+    public List&lt;OutageAnalyticsService.EntityStats&gt; providers(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                                              @RequestParam(defaultValue = &quot;0&quot;) double minConfidence,
+                                                              @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L49">        Instant t = to(to);</span>
+<span class="fc" id="L50">        return analytics.entityStats(EntityType.ASN, methods.detector(detector), methods.fusion(fusion), from(from, t), t, minConfidence);</span>
+    }
+
+    @GetMapping(&quot;/regions&quot;)
+    @Operation(summary = &quot;Статистика відключень по областях&quot;)
+    public List&lt;OutageAnalyticsService.EntityStats&gt; regions(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                                            @RequestParam(defaultValue = &quot;0&quot;) double minConfidence,
+                                                            @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L58">        Instant t = to(to);</span>
+<span class="fc" id="L59">        return analytics.entityStats(EntityType.REGION, methods.detector(detector), methods.fusion(fusion), from(from, t), t, minConfidence);</span>
+    }
+
+    @GetMapping(&quot;/sources&quot;)
+    @Operation(summary = &quot;Порівняння джерел: хто виявляє першим, середня затримка, унікальні події&quot;)
+    public List&lt;OutageAnalyticsService.SourceStats&gt; sources(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                                            @RequestParam(defaultValue = &quot;0&quot;) double minConfidence,
+                                                            @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L67">        Instant t = to(to);</span>
+<span class="fc" id="L68">        return analytics.sources(methods.detector(detector), methods.fusion(fusion), from(from, t), t, minConfidence);</span>
+    }
+
+    @GetMapping(&quot;/heatmap&quot;)
+    @Operation(summary = &quot;Теплова карта «день тижня × година» (київський час)&quot;)
+    public OutageAnalyticsService.Heatmap heatmap(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                                  @RequestParam(defaultValue = &quot;0&quot;) double minConfidence,
+                                                  @RequestParam(required = false) String entity,
+                                                  @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L77">        Instant t = to(to);</span>
+<span class="fc" id="L78">        return analytics.heatmap(methods.detector(detector), methods.fusion(fusion), from(from, t), t, minConfidence, entity);</span>
+    }
+
+    @GetMapping(&quot;/health&quot;)
+    @Operation(summary = &quot;Індекс здоров'я мережі (0–100) по сутностях у момент часу&quot;)
+    public Collection&lt;HealthIndexService.Health&gt; health(@RequestParam(required = false) String at) {
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">        return health.compute(at == null ? null : TimeParams.parse(at, null)).values();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

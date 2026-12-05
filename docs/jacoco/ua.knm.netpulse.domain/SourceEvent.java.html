@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SourceEvent.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">SourceEvent.java</span></div><h1>SourceEvent.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Duration;
+import java.time.Instant;
+
+/**
+ * Аномалія, виявлена в одному сигналі одного джерела (або подія, опублікована самим
+ * джерелом — детектор {@code ioda-native}).
+ */
+@Entity
+@Table(name = &quot;source_event&quot;)
+public class SourceEvent {
+
+    /** Ідентифікатор «детектора» для подій, які публікує IODA. */
+    public static final String NATIVE_IODA = &quot;ioda-native&quot;;
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Source source;
+
+    @Column(name = &quot;entity_key&quot;, nullable = false, length = 32)
+    private String entityKey;
+
+    @Column(nullable = false, length = 32)
+    private String signal;
+
+    @Column(nullable = false, length = 32)
+    private String detector;
+
+    @Column(name = &quot;start_ts&quot;, nullable = false)
+    private Instant start;
+
+    @Column(name = &quot;end_ts&quot;, nullable = false)
+    private Instant end;
+
+    private double depth;
+
+    @Column(name = &quot;min_value&quot;)
+    private Double minValue;
+
+    @Column(name = &quot;baseline_value&quot;)
+    private Double baselineValue;
+
+    private Double score;
+
+    @Column(name = &quot;probes_offline&quot;)
+    private int probesOffline;
+
+<span class="fc" id="L62">    protected SourceEvent() {</span>
+<span class="fc" id="L63">    }</span>
+
+<span class="fc" id="L65">    public SourceEvent(Source source, String entityKey, String signal, String detector, Instant start, Instant end, double depth) {</span>
+<span class="fc" id="L66">        this.source = source;</span>
+<span class="fc" id="L67">        this.entityKey = entityKey;</span>
+<span class="fc" id="L68">        this.signal = signal;</span>
+<span class="fc" id="L69">        this.detector = detector;</span>
+<span class="fc" id="L70">        this.start = start;</span>
+<span class="fc" id="L71">        this.end = end;</span>
+<span class="fc" id="L72">        this.depth = depth;</span>
+<span class="fc" id="L73">    }</span>
+
+    /** @return тривалість події */
+    public Duration duration() {
+<span class="nc" id="L77">        return Duration.between(start, end);</span>
+    }
+
+<span class="fc" id="L80">    public Long getId() { return id; }</span>
+<span class="nc" id="L81">    public void setId(Long id) { this.id = id; }</span>
+<span class="fc" id="L82">    public Source getSource() { return source; }</span>
+<span class="fc" id="L83">    public String getEntityKey() { return entityKey; }</span>
+<span class="fc" id="L84">    public String getSignal() { return signal; }</span>
+<span class="fc" id="L85">    public String getDetector() { return detector; }</span>
+<span class="fc" id="L86">    public Instant getStart() { return start; }</span>
+<span class="fc" id="L87">    public Instant getEnd() { return end; }</span>
+<span class="fc" id="L88">    public double getDepth() { return depth; }</span>
+<span class="nc" id="L89">    public Double getMinValue() { return minValue; }</span>
+<span class="fc" id="L90">    public void setMinValue(Double minValue) { this.minValue = minValue; }</span>
+<span class="nc" id="L91">    public Double getBaselineValue() { return baselineValue; }</span>
+<span class="fc" id="L92">    public void setBaselineValue(Double baselineValue) { this.baselineValue = baselineValue; }</span>
+<span class="fc" id="L93">    public Double getScore() { return score; }</span>
+<span class="fc" id="L94">    public void setScore(Double score) { this.score = score; }</span>
+<span class="fc" id="L95">    public int getProbesOffline() { return probesOffline; }</span>
+<span class="fc" id="L96">    public void setProbesOffline(int probesOffline) { this.probesOffline = probesOffline; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

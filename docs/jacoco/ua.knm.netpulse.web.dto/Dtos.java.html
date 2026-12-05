@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Dtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web.dto</a> &gt; <span class="el_source">Dtos.java</span></div><h1>Dtos.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web.dto;
+
+import ua.knm.netpulse.domain.EventContribution;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.domain.Probe;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * DTO REST API (Java records).
+ */
+public final class Dtos {
+
+    private Dtos() {
+    }
+
+    /** Зонд Atlas. */
+<span class="fc" id="L20">    public record ProbeDto(long id, Integer asn, String region, Double lat, Double lon, String status,</span>
+                           Instant statusSince, Instant lastConnected, String description, boolean online) {
+        public static ProbeDto of(Probe p) {
+<span class="fc" id="L23">            return new ProbeDto(p.getId(), p.getAsn(), p.getRegionKey(), p.getLat(), p.getLon(), p.getStatus(),</span>
+<span class="fc" id="L24">                    p.getStatusSince(), p.getLastConnected(), p.getDescription(), p.isOnline());</span>
+        }
+    }
+
+    /** Точка ряду. */
+<span class="fc" id="L29">    public record PointDto(Instant ts, Double value, Double normalized, boolean filled) {</span>
+    }
+
+    /** Часовий ряд. */
+<span class="fc" id="L33">    public record SeriesDto(String entity, String signal, String source, String label, List&lt;PointDto&gt; points) {</span>
+    }
+
+    /** Внесок джерела в подію. */
+<span class="fc" id="L37">    public record ContributionDto(String source, String signal, String entity, Instant start, Instant end, double depth,</span>
+                                  long delayMinutes) {
+        public static ContributionDto of(EventContribution c) {
+<span class="fc" id="L40">            return new ContributionDto(c.getSource().name(), c.getSignal(), c.getEntityKey(), c.getStart(), c.getEnd(),</span>
+<span class="fc" id="L41">                    c.getDepth(), c.getDelayMinutes());</span>
+        }
+    }
+
+    /** Узгоджена подія (короткий вигляд). */
+<span class="fc" id="L46">    public record OutageDto(long id, String entity, String entityName, Instant start, Instant end, long durationMinutes,</span>
+                            double depth, double confidence, int sources, int signals, String firstSource,
+                            int probesOffline, String detector, String fusion, String relatedEntities) {
+        public static OutageDto of(OutageEvent o, String name) {
+<span class="fc" id="L50">            return new OutageDto(o.getId(), o.getEntityKey(), name, o.getStart(), o.getEnd(), o.durationMinutes(),</span>
+<span class="fc" id="L51">                    o.getDepth(), o.getConfidence(), o.getSourceCount(), o.getSignalCount(),</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">                    o.getFirstSource() == null ? null : o.getFirstSource().name(), o.getProbesOffline(),</span>
+<span class="fc" id="L53">                    o.getDetector(), o.getFusion(), o.getRelatedEntities());</span>
+        }
+    }
+
+    /** Детальна подія з внесками, зондами та рядами. */
+<span class="fc" id="L58">    public record OutageDetailDto(OutageDto event, List&lt;ContributionDto&gt; contributions, List&lt;ProbeDto&gt; offlineProbes,</span>
+                                  List&lt;SeriesDto&gt; series) {
+    }
+
+    /** Стан сутності на карті. */
+<span class="fc" id="L63">    public record EntityStateDto(String key, String type, String name, Double health, Map&lt;String, Double&gt; signals,</span>
+                                 Instant latest, Double lat, Double lon) {
+    }
+
+    /** Знімок стану мережі (для «програвача» історії). */
+<span class="fc" id="L68">    public record MapStateDto(Instant at, List&lt;EntityStateDto&gt; entities, List&lt;ProbeStateDto&gt; probes,</span>
+                              List&lt;OutageDto&gt; activeOutages) {
+    }
+
+    /** Стан зонда в момент часу. */
+<span class="fc" id="L73">    public record ProbeStateDto(long id, Double lat, Double lon, String region, Integer asn, Boolean online) {</span>
+    }
+
+    /** Результат ручного запуску збору. */
+<span class="nc" id="L77">    public record CollectResponse(String status, List&lt;String&gt; collectors, String mode, String message) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

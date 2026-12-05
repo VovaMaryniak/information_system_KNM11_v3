@@ -1,0 +1,17 @@
+detector,source,weight
+threshold,THRESHOLD,0.2003
+robust-z,THRESHOLD,0.1470
+cusum,THRESHOLD,0.2227
+stl,THRESHOLD,0.0623
+threshold,IODA,0.0768
+threshold,ATLAS,0.1337
+threshold,RIPESTAT,0.0500
+robust-z,IODA,0.1470
+robust-z,ATLAS,0.1019
+robust-z,RIPESTAT,0.0500
+cusum,IODA,0.0902
+cusum,ATLAS,0.1457
+cusum,RIPESTAT,0.0500
+stl,IODA,0.3502
+stl,ATLAS,0.0623
+stl,RIPESTAT,0.0500

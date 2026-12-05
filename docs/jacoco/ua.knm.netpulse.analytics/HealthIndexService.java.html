@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HealthIndexService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">HealthIndexService.java</span></div><h1>HealthIndexService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import org.springframework.stereotype.Service;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.normalizer.SeasonalBaseline;
+import ua.knm.netpulse.normalizer.TimeSeriesAligner;
+import ua.knm.netpulse.repository.SignalPointRow;
+import ua.knm.netpulse.repository.SignalStore;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Індекс «здоров'я» мережі (0–100) для країни, областей і провайдерів у заданий момент.
+ * &lt;p&gt;
+ * Для кожного сигналу береться останнє значення у вікні актуальності і порівнюється
+ * зі «звичайним» рівнем (медіана того самого часу доби за попередні 7 днів):
+ * {@code r = min(1, v / b)}. Індекс = 100 · середнє по джерелах (медіана r по сигналах джерела).
+ */
+@Service
+public class HealthIndexService {
+
+    /** Показник однієї сутності. */
+<span class="fc" id="L35">    public record Health(String entityKey, double index, Map&lt;String, Double&gt; signals, Instant latest) {</span>
+    }
+
+<span class="fc" id="L38">    private static final Duration FRESH_DEFAULT = Duration.ofHours(2);</span>
+<span class="fc" id="L39">    private static final Duration FRESH_RIPE = Duration.ofHours(12);</span>
+    private static final int CACHE_SIZE = 64;
+
+    private final SignalStore store;
+    private final NetPulseProperties props;
+<span class="fc" id="L44">    private final Map&lt;Instant, Map&lt;String, Health&gt;&gt; cache = Collections.synchronizedMap(</span>
+<span class="fc" id="L45">            new LinkedHashMap&lt;&gt;(16, 0.75f, true) {</span>
+                @Override
+                protected boolean removeEldestEntry(Map.Entry&lt;Instant, Map&lt;String, Health&gt;&gt; e) {
+<span class="pc bpc" id="L48" title="1 of 2 branches missed.">                    return size() &gt; CACHE_SIZE;</span>
+                }
+            });
+
+<span class="fc" id="L52">    public HealthIndexService(SignalStore store, NetPulseProperties props) {</span>
+<span class="fc" id="L53">        this.store = store;</span>
+<span class="fc" id="L54">        this.props = props;</span>
+<span class="fc" id="L55">    }</span>
+
+    /** Скидає кеш після нового збору. */
+    public void invalidate() {
+<span class="nc" id="L59">        cache.clear();</span>
+<span class="nc" id="L60">    }</span>
+
+    /**
+     * Обчислює індекс для всіх сутностей.
+     *
+     * @param at момент часу (null — зараз)
+     * @return ключ сутності → показник
+     */
+    public Map&lt;String, Health&gt; compute(Instant at) {
+<span class="fc" id="L69">        Duration grid = props.getGrid();</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        Instant t = TimeSeriesAligner.floor(at == null ? Instant.now() : at, grid);</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        if (at == null) {</span>
+<span class="fc" id="L72">            Instant latest = store.latestTs();</span>
+<span class="pc bpc" id="L73" title="2 of 4 branches missed.">            if (latest != null &amp;&amp; latest.isBefore(t)) {</span>
+<span class="fc" id="L74">                t = latest;</span>
+            }
+        }
+<span class="fc" id="L77">        Map&lt;String, Health&gt; cached = cache.get(t);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (cached != null) {</span>
+<span class="fc" id="L79">            return cached;</span>
+        }
+<span class="fc" id="L81">        Map&lt;String, Health&gt; result = doCompute(t, grid);</span>
+<span class="fc" id="L82">        cache.put(t, result);</span>
+<span class="fc" id="L83">        return result;</span>
+    }
+
+    private Map&lt;String, Health&gt; doCompute(Instant t, Duration grid) {
+        // останні значення: слоти [t - 12h, t]
+<span class="fc" id="L88">        Set&lt;Instant&gt; recentSlots = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        for (Instant s = t.minus(FRESH_RIPE); !s.isAfter(t); s = s.plus(grid)) {</span>
+<span class="fc" id="L90">            recentSlots.add(s);</span>
+        }
+<span class="fc" id="L92">        Map&lt;String, SignalPointRow&gt; latest = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (SignalPointRow r : store.loadSlots(recentSlots)) {</span>
+<span class="fc" id="L94">            SignalType st = SignalType.byKey(r.signal()).orElse(null);</span>
+<span class="pc bpc" id="L95" title="2 of 4 branches missed.">            if (st == null || !st.detectable()) {</span>
+<span class="nc" id="L96">                continue;</span>
+            }
+<span class="fc bfc" id="L98" title="All 2 branches covered.">            Duration fresh = st.source() == Source.RIPESTAT ? FRESH_RIPE : FRESH_DEFAULT;</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">            if (r.ts().isBefore(t.minus(fresh))) {</span>
+<span class="fc" id="L100">                continue;</span>
+            }
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">            latest.merge(r.entityKey() + &quot;|&quot; + r.signal(), r, (a, b) -&gt; a.ts().isAfter(b.ts()) ? a : b);</span>
+<span class="fc" id="L103">        }</span>
+        // слоти для базового рівня
+<span class="fc" id="L105">        Set&lt;Instant&gt; baseSlots = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        for (SignalPointRow r : latest.values()) {</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            for (int d = 1; d &lt;= 7; d++) {</span>
+<span class="fc" id="L108">                Instant c = r.ts().minus(Duration.ofDays(d));</span>
+<span class="fc" id="L109">                baseSlots.add(c.minus(grid));</span>
+<span class="fc" id="L110">                baseSlots.add(c);</span>
+<span class="fc" id="L111">                baseSlots.add(c.plus(grid));</span>
+            }
+<span class="fc" id="L113">        }</span>
+<span class="fc" id="L114">        Map&lt;String, List&lt;Double&gt;&gt; base = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L115">        Map&lt;String, Instant&gt; latestTs = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L116">        latest.forEach((k, r) -&gt; latestTs.put(k, r.ts()));</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        for (SignalPointRow r : store.loadSlots(baseSlots)) {</span>
+<span class="fc" id="L118">            String k = r.entityKey() + &quot;|&quot; + r.signal();</span>
+<span class="fc" id="L119">            Instant lt = latestTs.get(k);</span>
+<span class="pc bpc" id="L120" title="1 of 2 branches missed.">            if (lt == null) {</span>
+<span class="nc" id="L121">                continue;</span>
+            }
+<span class="fc" id="L123">            long diffSec = Duration.between(r.ts(), lt).getSeconds();</span>
+<span class="fc" id="L124">            long phase = Math.floorMod(diffSec, 86400);</span>
+<span class="pc bpc" id="L125" title="1 of 4 branches missed.">            if (phase &lt;= grid.getSeconds() || phase &gt;= 86400 - grid.getSeconds()) {</span>
+<span class="fc" id="L126">                SignalType st = SignalType.byKey(r.signal()).orElseThrow();</span>
+<span class="fc" id="L127">                base.computeIfAbsent(k, x -&gt; new ArrayList&lt;&gt;()).add(st.healthValue(r.value()));</span>
+            }
+<span class="fc" id="L129">        }</span>
+<span class="fc" id="L130">        Map&lt;String, Map&lt;Source, List&lt;Double&gt;&gt;&gt; perEntity = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L131">        Map&lt;String, Map&lt;String, Double&gt;&gt; perSignal = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L132">        Map&lt;String, Instant&gt; entityLatest = new TreeMap&lt;&gt;();</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        for (Map.Entry&lt;String, SignalPointRow&gt; e : latest.entrySet()) {</span>
+<span class="fc" id="L134">            SignalPointRow r = e.getValue();</span>
+<span class="fc" id="L135">            SignalType st = SignalType.byKey(r.signal()).orElseThrow();</span>
+<span class="fc" id="L136">            List&lt;Double&gt; b = base.get(e.getKey());</span>
+<span class="fc bfc" id="L137" title="All 4 branches covered.">            if (b == null || b.size() &lt; 3) {</span>
+<span class="fc" id="L138">                continue;</span>
+            }
+<span class="fc" id="L140">            double med = SeasonalBaseline.Stats.median(b.stream().mapToDouble(Double::doubleValue).toArray(), b.size());</span>
+<span class="fc" id="L141">            double h = st.healthValue(r.value());</span>
+<span class="pc bpc" id="L142" title="3 of 6 branches missed.">            if (Double.isNaN(h) || Double.isNaN(med) || med &lt;= 0) {</span>
+<span class="nc" id="L143">                continue;</span>
+            }
+<span class="fc" id="L145">            double ratio = Math.max(0, Math.min(1, h / med));</span>
+<span class="fc" id="L146">            perEntity.computeIfAbsent(r.entityKey(), x -&gt; new EnumMap&lt;&gt;(Source.class))</span>
+<span class="fc" id="L147">                    .computeIfAbsent(st.source(), x -&gt; new ArrayList&lt;&gt;()).add(ratio);</span>
+<span class="fc" id="L148">            perSignal.computeIfAbsent(r.entityKey(), x -&gt; new TreeMap&lt;&gt;()).put(r.signal(), Math.round(ratio * 1000) / 1000.0);</span>
+<span class="pc bpc" id="L149" title="1 of 2 branches missed.">            entityLatest.merge(r.entityKey(), r.ts(), (a, c) -&gt; a.isAfter(c) ? a : c);</span>
+<span class="fc" id="L150">        }</span>
+<span class="fc" id="L151">        Map&lt;String, Health&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L152">        perEntity.forEach((key, bySource) -&gt; {</span>
+<span class="fc" id="L153">            double idx = bySource.values().stream().mapToDouble(l -&gt; SeasonalBaseline.Stats.median(</span>
+<span class="fc" id="L154">                    l.stream().mapToDouble(Double::doubleValue).toArray(), l.size())).average().orElse(Double.NaN);</span>
+<span class="fc" id="L155">            out.put(key, new Health(key, Math.round(idx * 1000) / 10.0, perSignal.get(key), entityLatest.get(key)));</span>
+<span class="fc" id="L156">        });</span>
+<span class="fc" id="L157">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

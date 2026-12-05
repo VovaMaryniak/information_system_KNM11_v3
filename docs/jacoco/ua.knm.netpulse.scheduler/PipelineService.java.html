@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PipelineService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.scheduler</a> &gt; <span class="el_source">PipelineService.java</span></div><h1>PipelineService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.scheduler;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import ua.knm.netpulse.analytics.AlertService;
+import ua.knm.netpulse.collector.SignalCollector;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.detection.DetectionService;
+import ua.knm.netpulse.detection.DetectorFactory;
+import ua.knm.netpulse.domain.FetchLog;
+import ua.knm.netpulse.fusion.FusionFactory;
+import ua.knm.netpulse.fusion.FusionService;
+import ua.knm.netpulse.normalizer.IngestService;
+import ua.knm.netpulse.normalizer.TimeSeriesAligner;
+import ua.knm.netpulse.repository.FetchLogRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * Конвеєр «збір → нормалізація → виявлення → злиття → сповіщення». Кожне джерело
+ * обробляється незалежно: збій одного колектора фіксується в {@code fetch_log}
+ * і не зупиняє решту.
+ */
+@Service
+public class PipelineService {
+
+<span class="fc" id="L35">    private static final Logger log = LoggerFactory.getLogger(PipelineService.class);</span>
+
+    /** Результат запуску одного колектора. */
+<span class="nc" id="L38">    public record RunResult(String collector, String status, int records, int requests, String message) {</span>
+    }
+
+<span class="fc" id="L41">    private final Map&lt;String, SignalCollector&gt; collectors = new LinkedHashMap&lt;&gt;();</span>
+    private final IngestService ingest;
+    private final DetectionService detection;
+    private final FusionService fusion;
+    private final AlertService alerts;
+    private final FetchLogRepository fetchLog;
+    private final NetPulseProperties props;
+<span class="fc" id="L48">    private final ReentrantLock lock = new ReentrantLock();</span>
+
+    public PipelineService(List&lt;SignalCollector&gt; collectors, IngestService ingest, DetectionService detection,
+<span class="fc" id="L51">                           FusionService fusion, AlertService alerts, FetchLogRepository fetchLog, NetPulseProperties props) {</span>
+        // порядок важливий: статуси зондів Atlas потрібні колектору ping
+<span class="fc" id="L53">        List&lt;String&gt; order = List.of(&quot;ioda&quot;, &quot;atlas&quot;, &quot;atlas-ping&quot;, &quot;ripestat&quot;);</span>
+<span class="fc" id="L54">        collectors.stream()</span>
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">                .sorted(java.util.Comparator.comparingInt((SignalCollector c) -&gt; order.contains(c.name()) ? order.indexOf(c.name()) : 99)</span>
+<span class="fc" id="L56">                        .thenComparing(SignalCollector::name))</span>
+<span class="fc" id="L57">                .forEach(c -&gt; this.collectors.put(c.name(), c));</span>
+<span class="fc" id="L58">        this.ingest = ingest;</span>
+<span class="fc" id="L59">        this.detection = detection;</span>
+<span class="fc" id="L60">        this.fusion = fusion;</span>
+<span class="fc" id="L61">        this.alerts = alerts;</span>
+<span class="fc" id="L62">        this.fetchLog = fetchLog;</span>
+<span class="fc" id="L63">        this.props = props;</span>
+<span class="fc" id="L64">    }</span>
+
+    /** @return назви зареєстрованих колекторів */
+    public List&lt;String&gt; collectorNames() {
+<span class="fc" id="L68">        return List.copyOf(collectors.keySet());</span>
+    }
+
+    /**
+     * Розгортає назву джерела з API у перелік колекторів.
+     *
+     * @param source all | ioda | atlas | ripe | назва колектора
+     * @return колектори
+     */
+    public List&lt;String&gt; resolve(String source) {
+<span class="pc bpc" id="L78" title="1 of 2 branches missed.">        String s = source == null ? &quot;all&quot; : source.trim().toLowerCase();</span>
+<span class="pc bpc" id="L79" title="3 of 4 branches missed.">        return switch (s) {</span>
+<span class="nc" id="L80">            case &quot;all&quot; -&gt; collectorNames();</span>
+<span class="nc" id="L81">            case &quot;ripe&quot;, &quot;ripestat&quot; -&gt; List.of(&quot;ripestat&quot;);</span>
+<span class="nc" id="L82">            case &quot;atlas&quot; -&gt; collectorNames().stream().filter(n -&gt; n.startsWith(&quot;atlas&quot;)).toList();</span>
+            default -&gt; {
+<span class="fc bfc" id="L84" title="All 2 branches covered.">                if (!collectors.containsKey(s)) {</span>
+<span class="fc" id="L85">                    throw new IllegalArgumentException(&quot;Unknown source '&quot; + source + &quot;'. Use all|ioda|atlas|ripe&quot;);</span>
+                }
+<span class="fc" id="L87">                yield List.of(s);</span>
+            }
+        };
+    }
+
+    /**
+     * Інкрементальний збір останніх даних (з перекриттям) і подальший аналіз.
+     *
+     * @param names колектори
+     * @return результати
+     */
+    public List&lt;RunResult&gt; runIncremental(List&lt;String&gt; names) {
+<span class="nc" id="L99">        Instant now = Instant.now();</span>
+<span class="nc" id="L100">        List&lt;RunResult&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L101">        lock.lock();</span>
+        try {
+<span class="nc bnc" id="L103" title="All 2 branches missed.">            for (String n : names) {</span>
+<span class="nc" id="L104">                Instant from = fetchLog.findFirstByCollectorAndStatusOrderByStartedAtDesc(n, FetchLog.Status.OK.name())</span>
+<span class="nc" id="L105">                        .map(FetchLog::getWindowTo).orElse(now.minus(Duration.ofDays(1)))</span>
+<span class="nc" id="L106">                        .minus(props.getScheduler().getOverlap());</span>
+<span class="nc" id="L107">                Instant earliest = now.minus(Duration.ofDays(props.getHistoryDays()));</span>
+<span class="nc bnc" id="L108" title="All 2 branches missed.">                out.add(collectOne(n, from.isBefore(earliest) ? earliest : from, now, &quot;incremental&quot;));</span>
+<span class="nc" id="L109">            }</span>
+<span class="nc" id="L110">            analyze(now.minus(Duration.ofDays(props.getDetection().getRecomputeDays())), now);</span>
+        } finally {
+<span class="nc" id="L112">            lock.unlock();</span>
+        }
+<span class="nc" id="L114">        return out;</span>
+    }
+
+    /**
+     * Завантаження історії (за замовчуванням 90 днів) для всіх колекторів, яким вона ще не завантажена.
+     *
+     * @param force перезавантажити навіть якщо вже виконано
+     * @return результати
+     */
+    public List&lt;RunResult&gt; runBackfill(boolean force) {
+<span class="nc" id="L124">        Instant now = Instant.now();</span>
+<span class="nc" id="L125">        List&lt;RunResult&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L126">        lock.lock();</span>
+        try {
+<span class="nc" id="L128">            Instant earliest = null;</span>
+<span class="nc bnc" id="L129" title="All 2 branches missed.">            for (SignalCollector c : collectors.values()) {</span>
+<span class="nc bnc" id="L130" title="All 4 branches missed.">                if (!force &amp;&amp; fetchLog.existsByCollectorAndModeAndStatus(c.name(), &quot;backfill&quot;, FetchLog.Status.OK.name())) {</span>
+<span class="nc" id="L131">                    continue;</span>
+                }
+<span class="nc" id="L133">                int days = c.maxHistoryDays(props.getHistoryDays());</span>
+<span class="nc" id="L134">                Instant from = TimeSeriesAligner.floor(now.minus(Duration.ofDays(days)), Duration.ofHours(1));</span>
+<span class="nc" id="L135">                out.add(collectOne(c.name(), from, now, &quot;backfill&quot;));</span>
+<span class="nc bnc" id="L136" title="All 4 branches missed.">                earliest = earliest == null || from.isBefore(earliest) ? from : earliest;</span>
+<span class="nc" id="L137">            }</span>
+<span class="nc bnc" id="L138" title="All 2 branches missed.">            if (earliest != null) {</span>
+<span class="nc" id="L139">                analyze(earliest, now);</span>
+            }
+        } finally {
+<span class="nc" id="L142">            lock.unlock();</span>
+        }
+<span class="nc" id="L144">        return out;</span>
+    }
+
+    /**
+     * Перерахунок виявлення, злиття і сповіщень у вікні.
+     *
+     * @param from початок
+     * @param to   кінець
+     */
+    public void analyze(Instant from, Instant to) {
+        try {
+<span class="fc" id="L155">            detection.detect(from, to, DetectorFactory.ALL);</span>
+<span class="fc" id="L156">            fusion.recompute(from, to, DetectorFactory.ALL, FusionFactory.ALL);</span>
+<span class="fc" id="L157">            alerts.evaluate(from);</span>
+<span class="nc" id="L158">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L159">            log.error(&quot;Analysis failed for [{}, {}]: {}&quot;, from, to, e.getMessage(), e);</span>
+<span class="nc" id="L160">            FetchLog fl = new FetchLog(&quot;analysis&quot;, &quot;analysis&quot;, from, to, Instant.now());</span>
+<span class="nc" id="L161">            fl.finish(FetchLog.Status.FAILED, 0, 0, e.toString());</span>
+<span class="nc" id="L162">            fetchLog.save(fl);</span>
+<span class="fc" id="L163">        }</span>
+<span class="fc" id="L164">    }</span>
+
+    private RunResult collectOne(String name, Instant from, Instant to, String mode) {
+<span class="nc" id="L167">        SignalCollector c = collectors.get(name);</span>
+<span class="nc" id="L168">        FetchLog fl = fetchLog.save(new FetchLog(name, mode, from, to, Instant.now()));</span>
+        try {
+<span class="nc" id="L170">            CollectedBatch batch = c.collect(from, to, &quot;backfill&quot;.equals(mode));</span>
+<span class="nc" id="L171">            int records = ingest.ingest(batch, c.source(), from, to);</span>
+<span class="nc bnc" id="L172" title="All 2 branches missed.">            String msg = batch.warnings().isEmpty() ? null</span>
+<span class="nc" id="L173">                    : batch.warnings().size() + &quot; warnings: &quot; + String.join(&quot;; &quot;, batch.warnings());</span>
+<span class="nc bnc" id="L174" title="All 4 branches missed.">            boolean failed = batch.size() == 0 &amp;&amp; !batch.warnings().isEmpty();</span>
+<span class="nc bnc" id="L175" title="All 2 branches missed.">            fl.finish(failed ? FetchLog.Status.FAILED : FetchLog.Status.OK, batch.requests(), records, msg);</span>
+<span class="nc" id="L176">            fetchLog.save(fl);</span>
+<span class="nc" id="L177">            return new RunResult(name, fl.getStatus(), records, batch.requests(), msg);</span>
+<span class="nc" id="L178">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L179">            log.error(&quot;Collector {} failed: {}&quot;, name, e.getMessage(), e);</span>
+<span class="nc" id="L180">            fl.finish(FetchLog.Status.FAILED, 0, 0, e.toString());</span>
+<span class="nc" id="L181">            fetchLog.save(fl);</span>
+<span class="nc" id="L182">            return new RunResult(name, fl.getStatus(), 0, 0, e.toString());</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

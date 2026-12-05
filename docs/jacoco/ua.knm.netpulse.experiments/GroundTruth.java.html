@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GroundTruth.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.experiments</a> &gt; <span class="el_source">GroundTruth.java</span></div><h1>GroundTruth.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.experiments;
+
+import ua.knm.netpulse.domain.SourceEvent;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Еталонний набір подій: події, опубліковані IODA ({@code outages/events}), і ручний список
+ * відомих інцидентів ({@code data/ground-truth/incidents.csv}).
+ * &lt;p&gt;
+ * Події IODA однієї сутності, що перетинаються (різні datasource), зливаються в одну.
+ * Відкидаються надто короткі (&amp;lt; 10 хв) і надто довгі (&amp;gt; 3 доби) інтервали — останні
+ * IODA повертає для «розмитих» багатоденних аномалій.
+ */
+public final class GroundTruth {
+
+    /** Мінімальна тривалість еталонної події. */
+<span class="fc" id="L30">    public static final Duration MIN = Duration.ofMinutes(10);</span>
+    /** Максимальна тривалість еталонної події. */
+<span class="fc" id="L32">    public static final Duration MAX = Duration.ofDays(3);</span>
+
+    private GroundTruth() {
+    }
+
+    /**
+     * @param snapshot знімок
+     * @return злиті події IODA
+     */
+    public static List&lt;Interval&gt; fromIoda(Snapshot snapshot) {
+<span class="fc" id="L42">        List&lt;Interval&gt; raw = snapshot.nativeEvents().stream()</span>
+<span class="fc" id="L43">                .filter(e -&gt; SourceEvent.NATIVE_IODA.equals(e.origin()))</span>
+<span class="fc bfc" id="L44" title="All 4 branches covered.">                .filter(e -&gt; e.duration().compareTo(MIN) &gt;= 0 &amp;&amp; e.duration().compareTo(MAX) &lt;= 0)</span>
+<span class="fc" id="L45">                .sorted(Comparator.comparing(Interval::entity).thenComparing(Interval::start))</span>
+<span class="fc" id="L46">                .toList();</span>
+<span class="fc" id="L47">        Map&lt;String, List&lt;Interval&gt;&gt; byEntity = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L48">        raw.forEach(e -&gt; byEntity.computeIfAbsent(e.entity(), k -&gt; new ArrayList&lt;&gt;()).add(e));</span>
+<span class="fc" id="L49">        List&lt;Interval&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L50">        byEntity.forEach((entity, list) -&gt; {</span>
+<span class="fc" id="L51">            Instant s = null;</span>
+<span class="fc" id="L52">            Instant e = null;</span>
+<span class="fc" id="L53">            java.util.Set&lt;String&gt; note = new java.util.LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">            for (Interval x : list) {</span>
+<span class="pc bpc" id="L55" title="1 of 4 branches missed.">                if (s != null &amp;&amp; !x.start().isAfter(e)) {</span>
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">                    e = x.end().isAfter(e) ? x.end() : e;</span>
+<span class="fc" id="L57">                    note.add(x.note());</span>
+<span class="fc" id="L58">                    continue;</span>
+                }
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                if (s != null) {</span>
+<span class="nc" id="L61">                    out.add(new Interval(entity, s, e, &quot;ioda-native&quot;, String.join(&quot;+&quot;, note)));</span>
+                }
+<span class="fc" id="L63">                s = x.start();</span>
+<span class="fc" id="L64">                e = x.end();</span>
+<span class="fc" id="L65">                note = new java.util.LinkedHashSet&lt;&gt;(List.of(x.note()));</span>
+<span class="fc" id="L66">            }</span>
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">            if (s != null) {</span>
+<span class="fc" id="L68">                out.add(new Interval(entity, s, e, &quot;ioda-native&quot;, String.join(&quot;+&quot;, note)));</span>
+            }
+<span class="fc" id="L70">        });</span>
+<span class="fc" id="L71">        return out;</span>
+    }
+
+    /**
+     * Ручний список інцидентів: {@code start_utc,end_utc,entities,description,reference};
+     * entities — ключі через «;» (UA, UA-30, AS15895). Рядки з «#» ігноруються.
+     *
+     * @param csv файл
+     * @return події (одна на кожну сутність)
+     */
+    /**
+     * Розбирає час UTC: {@code 2026-10-01T04:00}, {@code 2026-10-01T04:00:00Z} або {@code 2026-10-01 04:00}.
+     *
+     * @param text рядок
+     * @return момент часу
+     * @throws IllegalArgumentException якщо формат не розпізнано
+     */
+    static Instant parseUtc(String text) {
+<span class="fc" id="L89">        String t = text.trim().replace(' ', 'T');</span>
+        try {
+<span class="fc bfc" id="L91" title="All 2 branches covered.">            return t.endsWith(&quot;Z&quot;) ? Instant.parse(t) : LocalDateTime.parse(t).toInstant(ZoneOffset.UTC);</span>
+<span class="fc" id="L92">        } catch (java.time.format.DateTimeParseException ex) {</span>
+<span class="fc" id="L93">            throw new IllegalArgumentException(&quot;Некоректний час у ground truth: '&quot; + text + &quot;' (очікується ISO-8601 UTC)&quot;, ex);</span>
+        }
+    }
+
+    public static List&lt;Interval&gt; manual(Path csv) {
+<span class="fc" id="L98">        List&lt;Interval&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L99" title="1 of 4 branches missed.">        if (csv == null || !Files.exists(csv)) {</span>
+<span class="fc" id="L100">            return out;</span>
+        }
+        try {
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            for (String[] c : SnapshotIO.csv(csv)) {</span>
+<span class="pc bpc" id="L104" title="2 of 6 branches missed.">                if (c.length &lt; 3 || c[0].isBlank() || c[0].trim().equalsIgnoreCase(&quot;start_utc&quot;)) {</span>
+<span class="fc" id="L105">                    continue; // порожній рядок або заголовок (може стояти після коментарів)</span>
+                }
+<span class="fc" id="L107">                Instant s = parseUtc(c[0]);</span>
+<span class="fc" id="L108">                Instant e = parseUtc(c[1]);</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">                String desc = c.length &gt; 3 ? c[3].trim() : &quot;&quot;;</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">                for (String ent : c[2].split(&quot;;&quot;)) {</span>
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">                    if (!ent.isBlank()) {</span>
+<span class="fc" id="L112">                        out.add(new Interval(ent.trim(), s, e, &quot;manual&quot;, desc));</span>
+                    }
+                }
+<span class="fc" id="L115">            }</span>
+<span class="nc" id="L116">        } catch (IOException ex) {</span>
+<span class="nc" id="L117">            throw new UncheckedIOException(ex);</span>
+<span class="fc" id="L118">        }</span>
+<span class="fc" id="L119">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

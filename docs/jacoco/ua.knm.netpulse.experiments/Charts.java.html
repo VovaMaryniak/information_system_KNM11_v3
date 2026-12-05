@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Charts.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.experiments</a> &gt; <span class="el_source">Charts.java</span></div><h1>Charts.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.experiments;
+
+import org.knowm.xchart.BitmapEncoder;
+import org.knowm.xchart.CategoryChart;
+import org.knowm.xchart.CategoryChartBuilder;
+import org.knowm.xchart.XYChart;
+import org.knowm.xchart.XYChartBuilder;
+import org.knowm.xchart.XYSeries;
+import org.knowm.xchart.style.Styler;
+import org.knowm.xchart.style.markers.SeriesMarkers;
+
+import java.awt.Color;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Побудова графіків експериментів (XChart → PNG).
+ */
+public final class Charts {
+
+    private Charts() {
+    }
+
+    /**
+     * Групова стовпчикова діаграма.
+     *
+     * @param file       PNG
+     * @param title      заголовок
+     * @param yTitle     підпис осі Y
+     * @param categories категорії (вісь X)
+     * @param series     назва серії → значення для категорій
+     */
+    public static void bars(Path file, String title, String yTitle, List&lt;String&gt; categories, Map&lt;String, List&lt;? extends Number&gt;&gt; series) {
+<span class="fc" id="L38">        CategoryChart c = new CategoryChartBuilder().width(1000).height(560).title(title).xAxisTitle(&quot;&quot;).yAxisTitle(yTitle).build();</span>
+<span class="fc" id="L39">        c.getStyler().setLegendPosition(Styler.LegendPosition.OutsideE);</span>
+<span class="fc" id="L40">        c.getStyler().setChartBackgroundColor(Color.WHITE);</span>
+<span class="fc" id="L41">        c.getStyler().setAvailableSpaceFill(0.8);</span>
+<span class="fc" id="L42">        series.forEach((name, values) -&gt; c.addSeries(name, categories, values));</span>
+<span class="fc" id="L43">        save(c, file);</span>
+<span class="fc" id="L44">    }</span>
+
+    /**
+     * Лінійний графік за числовою віссю X.
+     *
+     * @param file   PNG
+     * @param title  заголовок
+     * @param xTitle підпис осі X
+     * @param yTitle підпис осі Y
+     * @param x      значення X
+     * @param series назва → значення Y
+     */
+    public static void lines(Path file, String title, String xTitle, String yTitle, double[] x, Map&lt;String, double[]&gt; series) {
+<span class="fc" id="L57">        XYChart c = new XYChartBuilder().width(1000).height(560).title(title).xAxisTitle(xTitle).yAxisTitle(yTitle).build();</span>
+<span class="fc" id="L58">        c.getStyler().setLegendPosition(Styler.LegendPosition.OutsideE);</span>
+<span class="fc" id="L59">        c.getStyler().setChartBackgroundColor(Color.WHITE);</span>
+<span class="fc" id="L60">        series.forEach((name, y) -&gt; c.addSeries(name, x, y).setMarker(SeriesMarkers.CIRCLE));</span>
+<span class="fc" id="L61">        save(c, file);</span>
+<span class="fc" id="L62">    }</span>
+
+    /**
+     * Часові ряди з виділеним інтервалом події.
+     *
+     * @param file   PNG
+     * @param title  заголовок
+     * @param series назва → (час, значення)
+     * @param start  початок події
+     * @param end    кінець події
+     */
+    public static void timeSeries(Path file, String title, Map&lt;String, List&lt;Object[]&gt;&gt; series, Date start, Date end) {
+<span class="fc" id="L74">        XYChart c = new XYChartBuilder().width(1200).height(600).title(title).xAxisTitle(&quot;час (UTC)&quot;)</span>
+<span class="fc" id="L75">                .yAxisTitle(&quot;значення / звичайний рівень&quot;).build();</span>
+<span class="fc" id="L76">        c.getStyler().setLegendPosition(Styler.LegendPosition.OutsideS);</span>
+<span class="fc" id="L77">        c.getStyler().setChartBackgroundColor(Color.WHITE);</span>
+<span class="fc" id="L78">        c.getStyler().setDatePattern(&quot;dd.MM HH:mm&quot;);</span>
+<span class="fc" id="L79">        c.getStyler().setMarkerSize(0);</span>
+<span class="fc" id="L80">        series.forEach((name, pts) -&gt; {</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">            if (pts.isEmpty()) {</span>
+<span class="fc" id="L82">                return;</span>
+            }
+<span class="fc" id="L84">            List&lt;Date&gt; xs = pts.stream().map(p -&gt; (Date) p[0]).toList();</span>
+<span class="fc" id="L85">            List&lt;Double&gt; ys = pts.stream().map(p -&gt; (Double) p[1]).toList();</span>
+<span class="fc" id="L86">            c.addSeries(name, xs, ys).setMarker(SeriesMarkers.NONE);</span>
+<span class="fc" id="L87">        });</span>
+<span class="fc" id="L88">        XYSeries band = c.addSeries(&quot;інтервал події&quot;, List.of(start, start, end, end), List.of(0.0, 1.3, 1.3, 0.0));</span>
+<span class="fc" id="L89">        band.setLineColor(new Color(215, 48, 39));</span>
+<span class="fc" id="L90">        band.setMarker(SeriesMarkers.NONE);</span>
+<span class="fc" id="L91">        save(c, file);</span>
+<span class="fc" id="L92">    }</span>
+
+    private static void save(org.knowm.xchart.internal.chartpart.Chart&lt;?, ?&gt; chart, Path file) {
+        try {
+<span class="fc" id="L96">            BitmapEncoder.saveBitmap(chart, file.toString(), BitmapEncoder.BitmapFormat.PNG);</span>
+<span class="nc" id="L97">        } catch (IOException e) {</span>
+<span class="nc" id="L98">            throw new UncheckedIOException(&quot;Cannot save chart &quot; + file, e);</span>
+<span class="fc" id="L99">        }</span>
+<span class="fc" id="L100">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

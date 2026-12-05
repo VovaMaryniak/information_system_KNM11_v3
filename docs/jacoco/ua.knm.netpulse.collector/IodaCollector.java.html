@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IodaCollector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.collector</a> &gt; <span class="el_source">IodaCollector.java</span></div><h1>IodaCollector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.collector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.collector.dto.RawObservation;
+import ua.knm.netpulse.collector.dto.SourceEventDraft;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.domain.SourceEvent;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.normalizer.ProviderDirectory;
+import ua.knm.netpulse.normalizer.RegionDirectory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Колектор IODA (Georgia Tech): сирі сигнали BGP, Active Probing, Telescope і Google
+ * Transparency Report для країни, областей та ASN, а також події й алерти IODA.
+ * &lt;p&gt;
+ * Endpoint-и (v2, без ключа): {@code /entities/query}, {@code /signals/raw/{type}/{code}},
+ * {@code /outages/events}, {@code /outages/alerts}.
+ */
+@Component
+public class IodaCollector implements SignalCollector {
+
+<span class="fc" id="L38">    private static final Logger log = LoggerFactory.getLogger(IodaCollector.class);</span>
+    /** Тип події для інтервалів, побудованих з алертів IODA. */
+    public static final String ALERT_DETECTOR = &quot;ioda-alert&quot;;
+
+    /** Відповідність datasource IODA → сигнал системи. */
+<span class="fc" id="L43">    static final Map&lt;String, SignalType&gt; DATASOURCES = Map.of(</span>
+            &quot;bgp&quot;, SignalType.IODA_BGP,
+            &quot;ping-slash24&quot;, SignalType.IODA_ACTIVE,
+            &quot;merit-nt&quot;, SignalType.IODA_TELESCOPE,
+            &quot;gtr&quot;, SignalType.IODA_GTR);
+
+    private final NetPulseProperties props;
+    private final ApiHttpClient http;
+    private final RegionDirectory regions;
+    private final ProviderDirectory providers;
+    private final EntityRegistry registry;
+    /** Кеш: код області IODA → ISO-код. */
+<span class="fc" id="L55">    private final Map&lt;String, String&gt; regionCodes = new LinkedHashMap&lt;&gt;();</span>
+
+    public IodaCollector(NetPulseProperties props, ObjectMapper mapper, RegionDirectory regions,
+<span class="fc" id="L58">                         ProviderDirectory providers, EntityRegistry registry) {</span>
+<span class="fc" id="L59">        this.props = props;</span>
+<span class="fc" id="L60">        this.http = new ApiHttpClient(&quot;ioda&quot;, props.getIoda(), mapper);</span>
+<span class="fc" id="L61">        this.regions = regions;</span>
+<span class="fc" id="L62">        this.providers = providers;</span>
+<span class="fc" id="L63">        this.registry = registry;</span>
+<span class="fc" id="L64">    }</span>
+
+    @Override
+    public String name() {
+<span class="fc" id="L68">        return &quot;ioda&quot;;</span>
+    }
+
+    @Override
+    public Source source() {
+<span class="nc" id="L73">        return Source.IODA;</span>
+    }
+
+    @Override
+    public CollectedBatch collect(Instant from, Instant to, boolean backfill) {
+<span class="fc" id="L78">        CollectedBatch batch = new CollectedBatch(name());</span>
+<span class="fc" id="L79">        Map&lt;String, String&gt; targets = targets(batch); // canonical key -&gt; &quot;type/code&quot;</span>
+<span class="fc" id="L80">        Duration chunk = props.getIoda().getChunk();</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (Map.Entry&lt;String, String&gt; t : targets.entrySet()) {</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            for (Instant a = from; a.isBefore(to); a = a.plus(chunk)) {</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">                Instant b = a.plus(chunk).isAfter(to) ? to : a.plus(chunk);</span>
+                try {
+<span class="fc" id="L85">                    JsonNode root = http.getJson(&quot;/signals/raw/&quot; + t.getValue()</span>
+<span class="fc" id="L86">                            + &quot;?from=&quot; + a.getEpochSecond() + &quot;&amp;until=&quot; + b.getEpochSecond());</span>
+<span class="fc" id="L87">                    batch.observations().addAll(parseSignals(root, t.getKey()));</span>
+<span class="fc" id="L88">                } catch (RuntimeException e) {</span>
+<span class="fc" id="L89">                    batch.warnings().add(&quot;signals &quot; + t.getValue() + &quot;: &quot; + e.getMessage());</span>
+<span class="fc" id="L90">                    log.warn(&quot;IODA signals {} failed: {}&quot;, t.getValue(), e.getMessage());</span>
+<span class="fc" id="L91">                }</span>
+            }
+<span class="fc" id="L93">        }</span>
+<span class="fc" id="L94">        collectEvents(batch, from, to);</span>
+<span class="fc" id="L95">        batch.addRequests(http.drainRequestCount());</span>
+<span class="fc" id="L96">        return batch;</span>
+    }
+
+    private Map&lt;String, String&gt; targets(CollectedBatch batch) {
+<span class="fc" id="L100">        Map&lt;String, String&gt; t = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L101">        String country = props.getCountry();</span>
+<span class="fc" id="L102">        t.put(country, &quot;country/&quot; + country);</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (props.getIoda().isRegions()) {</span>
+            try {
+<span class="fc" id="L105">                ensureRegionCodes();</span>
+<span class="nc" id="L106">            } catch (RuntimeException e) {</span>
+<span class="nc" id="L107">                batch.warnings().add(&quot;region lookup: &quot; + e.getMessage());</span>
+<span class="nc" id="L108">                log.warn(&quot;IODA region lookup failed: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L109">            }</span>
+<span class="fc" id="L110">            regionCodes.forEach((code, iso) -&gt; t.put(iso, &quot;region/&quot; + code));</span>
+        }
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (int asn : providers.asns()) {</span>
+<span class="fc" id="L113">            t.put(ProviderDirectory.key(asn), &quot;asn/&quot; + asn);</span>
+<span class="fc" id="L114">        }</span>
+<span class="fc" id="L115">        return t;</span>
+    }
+
+    /** Завантажує (один раз) відповідність кодів областей IODA → ISO 3166-2:UA. */
+    synchronized void ensureRegionCodes() {
+<span class="pc bpc" id="L120" title="1 of 2 branches missed.">        if (!regionCodes.isEmpty()) {</span>
+<span class="nc" id="L121">            return;</span>
+        }
+<span class="fc" id="L123">        JsonNode root = http.getJson(&quot;/entities/query?entityType=region&amp;relatedTo=country/&quot; + props.getCountry());</span>
+<span class="fc" id="L124">        regionCodes.putAll(parseRegionEntities(root, regions));</span>
+<span class="fc" id="L125">        regionCodes.forEach((code, iso) -&gt; registry.setIodaCode(iso, code));</span>
+<span class="fc" id="L126">        log.info(&quot;IODA: mapped {} regions to ISO codes&quot;, regionCodes.size());</span>
+<span class="fc" id="L127">    }</span>
+
+    /**
+     * Розбирає відповідь {@code /entities/query} і нормалізує назви областей.
+     *
+     * @return код IODA → ISO-код (нерозпізнані, напр. «Unknown Region», пропускаються)
+     */
+    static Map&lt;String, String&gt; parseRegionEntities(JsonNode root, RegionDirectory regions) {
+<span class="fc" id="L135">        Map&lt;String, String&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        for (JsonNode e : root.path(&quot;data&quot;)) {</span>
+<span class="fc" id="L137">            String code = e.path(&quot;code&quot;).asText();</span>
+<span class="fc" id="L138">            Optional&lt;String&gt; iso = regions.resolveName(e.path(&quot;name&quot;).asText());</span>
+<span class="fc" id="L139">            iso.ifPresent(i -&gt; out.put(code, i));</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">            if (iso.isEmpty()) {</span>
+<span class="fc" id="L141">                log.debug(&quot;IODA region '{}' ({}) not mapped&quot;, e.path(&quot;name&quot;).asText(), code);</span>
+            }
+<span class="fc" id="L143">        }</span>
+<span class="fc" id="L144">        return out;</span>
+    }
+
+    /**
+     * Розбирає відповідь {@code /signals/raw}.
+     *
+     * @param root      JSON
+     * @param entityKey канонічний ключ сутності
+     * @return сирі спостереження
+     */
+    static List&lt;RawObservation&gt; parseSignals(JsonNode root, String entityKey) {
+<span class="fc" id="L155">        List&lt;RawObservation&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L156">        JsonNode groups = root.path(&quot;data&quot;);</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        for (JsonNode group : groups) {</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">            for (JsonNode s : group) {</span>
+<span class="fc" id="L159">                SignalType st = DATASOURCES.get(s.path(&quot;datasource&quot;).asText());</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">                if (st == null) {</span>
+<span class="fc" id="L161">                    continue;</span>
+                }
+<span class="pc bpc" id="L163" title="1 of 4 branches missed.">                if (st == SignalType.IODA_GTR &amp;&amp; !&quot;WEB_SEARCH&quot;.equals(s.path(&quot;subtype&quot;).asText())) {</span>
+<span class="nc" id="L164">                    continue;</span>
+                }
+<span class="fc" id="L166">                long start = s.path(&quot;from&quot;).asLong();</span>
+<span class="fc" id="L167">                int step = s.path(&quot;step&quot;).asInt(300);</span>
+<span class="fc" id="L168">                JsonNode values = s.path(&quot;values&quot;);</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">                for (int i = 0; i &lt; values.size(); i++) {</span>
+<span class="fc" id="L170">                    JsonNode v = values.get(i);</span>
+<span class="pc bpc" id="L171" title="1 of 4 branches missed.">                    if (v != null &amp;&amp; v.isNumber()) {</span>
+<span class="fc" id="L172">                        out.add(new RawObservation(entityKey, st.key(), Instant.ofEpochSecond(start + (long) i * step),</span>
+<span class="fc" id="L173">                                v.asDouble(), step));</span>
+                    }
+                }
+<span class="fc" id="L176">            }</span>
+<span class="fc" id="L177">        }</span>
+<span class="fc" id="L178">        return out;</span>
+    }
+
+    private void collectEvents(CollectedBatch batch, Instant from, Instant to) {
+<span class="fc" id="L182">        String c = props.getCountry();</span>
+<span class="fc" id="L183">        long f = from.getEpochSecond();</span>
+<span class="fc" id="L184">        long u = to.getEpochSecond();</span>
+<span class="fc" id="L185">        List&lt;String&gt; queries = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L186">        queries.add(&quot;entityType=country&amp;entityCode=&quot; + c);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (props.getIoda().isRegions()) {</span>
+<span class="fc" id="L188">            queries.add(&quot;entityType=region&amp;relatedTo=country/&quot; + c);</span>
+        }
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        for (int asn : providers.asns()) {</span>
+<span class="fc" id="L191">            queries.add(&quot;entityType=asn&amp;entityCode=&quot; + asn);</span>
+<span class="fc" id="L192">        }</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        for (String q : queries) {</span>
+            try {
+<span class="fc" id="L195">                JsonNode root = http.getJson(&quot;/outages/events?from=&quot; + f + &quot;&amp;until=&quot; + u + &quot;&amp;&quot; + q + &quot;&amp;limit=2000&quot;);</span>
+<span class="fc" id="L196">                batch.events().addAll(parseEvents(root, c, regionCodes));</span>
+<span class="nc" id="L197">            } catch (RuntimeException e) {</span>
+<span class="nc" id="L198">                batch.warnings().add(&quot;events &quot; + q + &quot;: &quot; + e.getMessage());</span>
+<span class="nc" id="L199">                log.warn(&quot;IODA events {} failed: {}&quot;, q, e.getMessage());</span>
+<span class="fc" id="L200">            }</span>
+<span class="fc" id="L201">        }</span>
+        try {
+<span class="fc" id="L203">            JsonNode root = http.getJson(&quot;/outages/alerts?from=&quot; + f + &quot;&amp;until=&quot; + u + &quot;&amp;entityType=country&amp;entityCode=&quot; + c</span>
+                    + &quot;&amp;limit=2000&quot;);
+<span class="fc" id="L205">            batch.events().addAll(parseAlerts(root, c, to));</span>
+<span class="nc" id="L206">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L207">            batch.warnings().add(&quot;alerts: &quot; + e.getMessage());</span>
+<span class="nc" id="L208">            log.warn(&quot;IODA alerts failed: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L209">        }</span>
+<span class="fc" id="L210">    }</span>
+
+    /**
+     * Розбирає {@code /outages/events}: location виду {@code region/4377}, {@code asn/15895}, {@code country/UA}.
+     *
+     * @return нативні події IODA з канонічними ключами
+     */
+    static List&lt;SourceEventDraft&gt; parseEvents(JsonNode root, String country, Map&lt;String, String&gt; regionCodes) {
+<span class="fc" id="L218">        List&lt;SourceEventDraft&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        for (JsonNode e : root.path(&quot;data&quot;)) {</span>
+<span class="fc" id="L220">            String[] loc = e.path(&quot;location&quot;).asText().split(&quot;/&quot;);</span>
+<span class="pc bpc" id="L221" title="1 of 2 branches missed.">            if (loc.length != 2) {</span>
+<span class="nc" id="L222">                continue;</span>
+            }
+<span class="pc bpc" id="L224" title="2 of 4 branches missed.">            String key = switch (loc[0]) {</span>
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">                case &quot;country&quot; -&gt; loc[1].equals(country) ? country : null;</span>
+<span class="fc" id="L226">                case &quot;region&quot; -&gt; regionCodes.get(loc[1]);</span>
+<span class="nc" id="L227">                case &quot;asn&quot; -&gt; &quot;AS&quot; + loc[1];</span>
+<span class="pc" id="L228">                default -&gt; null;</span>
+            };
+<span class="fc" id="L230">            SignalType st = DATASOURCES.get(e.path(&quot;datasource&quot;).asText());</span>
+<span class="pc bpc" id="L231" title="1 of 4 branches missed.">            if (key == null || st == null) {</span>
+<span class="nc" id="L232">                continue;</span>
+            }
+<span class="fc" id="L234">            Instant start = Instant.ofEpochSecond(e.path(&quot;start&quot;).asLong());</span>
+<span class="fc" id="L235">            Instant end = start.plusSeconds(Math.max(e.path(&quot;duration&quot;).asLong(), 300));</span>
+<span class="fc" id="L236">            out.add(new SourceEventDraft(key, st.key(), start, end, e.path(&quot;score&quot;).asDouble(), SourceEvent.NATIVE_IODA));</span>
+<span class="fc" id="L237">        }</span>
+<span class="fc" id="L238">        return out;</span>
+    }
+
+    /**
+     * Перетворює алерти IODA (переходи critical → normal) на інтервали.
+     *
+     * @param root    JSON {@code /outages/alerts}
+     * @param country код країни
+     * @param to      кінець вікна (для незавершених алертів)
+     * @return інтервали алертів
+     */
+    static List&lt;SourceEventDraft&gt; parseAlerts(JsonNode root, String country, Instant to) {
+<span class="fc" id="L250">        List&lt;SourceEventDraft&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L251">        Map&lt;String, Instant&gt; open = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L252">        Map&lt;String, Double&gt; drop = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        for (JsonNode a : root.path(&quot;data&quot;)) {</span>
+<span class="fc" id="L254">            SignalType st = DATASOURCES.get(a.path(&quot;datasource&quot;).asText());</span>
+<span class="pc bpc" id="L255" title="1 of 2 branches missed.">            if (st == null) {</span>
+<span class="nc" id="L256">                continue;</span>
+            }
+<span class="fc" id="L258">            Instant t = Instant.ofEpochSecond(a.path(&quot;time&quot;).asLong());</span>
+<span class="fc" id="L259">            String level = a.path(&quot;level&quot;).asText();</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">            if (!&quot;normal&quot;.equals(level)) {</span>
+<span class="fc" id="L261">                open.putIfAbsent(st.key(), t);</span>
+<span class="fc" id="L262">                double hist = a.path(&quot;historyValue&quot;).asDouble(0);</span>
+<span class="fc" id="L263">                double val = a.path(&quot;value&quot;).asDouble(0);</span>
+<span class="pc bpc" id="L264" title="1 of 2 branches missed.">                if (hist &gt; 0) {</span>
+<span class="fc" id="L265">                    drop.merge(st.key(), 1 - val / hist, Math::max);</span>
+                }
+<span class="pc bpc" id="L267" title="1 of 2 branches missed.">            } else if (open.containsKey(st.key())) {</span>
+<span class="fc" id="L268">                out.add(new SourceEventDraft(country, st.key(), open.remove(st.key()), t,</span>
+<span class="fc" id="L269">                        drop.getOrDefault(st.key(), 0.0), ALERT_DETECTOR));</span>
+            }
+<span class="fc" id="L271">        }</span>
+<span class="pc" id="L272">        open.forEach((sig, start) -&gt; out.add(new SourceEventDraft(country, sig, start, to, drop.getOrDefault(sig, 0.0), ALERT_DETECTOR)));</span>
+<span class="fc" id="L273">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

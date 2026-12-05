@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IntervalMath.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">IntervalMath.java</span></div><h1>IntervalMath.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+import java.time.Duration;
+import java.time.Instant;
+
+/**
+ * Операції над часовими інтервалами: IoU (Intersection over Union) і перевірка
+ * перетину з допуском.
+ */
+public final class IntervalMath {
+
+    private IntervalMath() {
+    }
+
+    /**
+     * IoU двох інтервалів: |A ∩ B| / |A ∪ B|.
+     *
+     * @return значення 0..1
+     */
+    public static double iou(Instant aStart, Instant aEnd, Instant bStart, Instant bEnd) {
+<span class="fc" id="L21">        long inter = Math.min(aEnd.getEpochSecond(), bEnd.getEpochSecond()) - Math.max(aStart.getEpochSecond(), bStart.getEpochSecond());</span>
+<span class="fc bfc" id="L22" title="All 2 branches covered.">        if (inter &lt;= 0) {</span>
+<span class="fc" id="L23">            return 0;</span>
+        }
+<span class="fc" id="L25">        long union = Math.max(aEnd.getEpochSecond(), bEnd.getEpochSecond()) - Math.min(aStart.getEpochSecond(), bStart.getEpochSecond());</span>
+<span class="pc bpc" id="L26" title="1 of 2 branches missed.">        return union &lt;= 0 ? 0 : (double) inter / union;</span>
+    }
+
+    /**
+     * Чи перетинаються інтервали з урахуванням допуску (розрив між ними ≤ tolerance).
+     *
+     * @return true, якщо так
+     */
+    public static boolean overlaps(Instant aStart, Instant aEnd, Instant bStart, Instant bEnd, Duration tolerance) {
+<span class="fc bfc" id="L35" title="All 4 branches covered.">        return !aStart.isAfter(bEnd.plus(tolerance)) &amp;&amp; !bStart.isAfter(aEnd.plus(tolerance));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

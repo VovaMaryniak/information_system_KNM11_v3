@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IntervalExtractor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.detection</a> &gt; <span class="el_source">IntervalExtractor.java</span></div><h1>IntervalExtractor.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.detection;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Перетворює помітки аномальних слотів на інтервали: зливає інтервали, розділені
+ * короткими розривами, відкидає занадто короткі й мілкі.
+ */
+public final class IntervalExtractor {
+
+    private final int minLength;
+    private final int maxGap;
+    private final double minDepth;
+
+    /**
+     * @param minLength мінімальна тривалість (слотів)
+     * @param maxGap    максимальний розрив, що зливається (слотів)
+     * @param minDepth  мінімальна глибина падіння
+     */
+<span class="fc" id="L21">    public IntervalExtractor(int minLength, int maxGap, double minDepth) {</span>
+<span class="fc" id="L22">        this.minLength = minLength;</span>
+<span class="fc" id="L23">        this.maxGap = maxGap;</span>
+<span class="fc" id="L24">        this.minDepth = minDepth;</span>
+<span class="fc" id="L25">    }</span>
+
+    /** @return параметри за замовчуванням: ≥ 2 слоти (20 хв), розрив ≤ 1 слот, глибина ≥ 5% */
+    public static IntervalExtractor defaults() {
+<span class="fc" id="L29">        return new IntervalExtractor(2, 1, 0.05);</span>
+    }
+
+    /**
+     * @param flags    помітки аномальних слотів
+     * @param values   значення
+     * @param expected очікувані значення
+     * @param score    оцінка детектора в кожному слоті (для підсумку інтервалу береться екстремум за модулем)
+     * @param evalFrom мінімальний кінець інтервалу
+     * @return інтервали
+     */
+    public List&lt;Anomaly&gt; extract(boolean[] flags, double[] values, double[] expected, double[] score, int evalFrom) {
+<span class="fc" id="L41">        List&lt;int[]&gt; raw = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L42">        int i = 0;</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        while (i &lt; flags.length) {</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">            if (!flags[i]) {</span>
+<span class="fc" id="L45">                i++;</span>
+<span class="fc" id="L46">                continue;</span>
+            }
+<span class="fc" id="L48">            int s = i;</span>
+<span class="fc bfc" id="L49" title="All 4 branches covered.">            while (i &lt; flags.length &amp;&amp; flags[i]) {</span>
+<span class="fc" id="L50">                i++;</span>
+            }
+<span class="fc bfc" id="L52" title="All 4 branches covered.">            if (!raw.isEmpty() &amp;&amp; s - raw.get(raw.size() - 1)[1] &lt;= maxGap) {</span>
+<span class="fc" id="L53">                raw.get(raw.size() - 1)[1] = i;</span>
+            } else {
+<span class="fc" id="L55">                raw.add(new int[]{s, i});</span>
+            }
+<span class="fc" id="L57">        }</span>
+<span class="fc" id="L58">        List&lt;Anomaly&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        for (int[] r : raw) {</span>
+<span class="fc bfc" id="L60" title="All 4 branches covered.">            if (r[1] - r[0] &lt; minLength || r[1] &lt;= evalFrom) {</span>
+<span class="fc" id="L61">                continue;</span>
+            }
+<span class="fc" id="L63">            double minRatio = Double.POSITIVE_INFINITY;</span>
+<span class="fc" id="L64">            double minVal = Double.NaN;</span>
+<span class="fc" id="L65">            double exp = Double.NaN;</span>
+<span class="fc" id="L66">            double sc = 0;</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">            for (int k = r[0]; k &lt; r[1]; k++) {</span>
+<span class="fc bfc" id="L68" title="All 6 branches covered.">                if (score != null &amp;&amp; !Double.isNaN(score[k]) &amp;&amp; Math.abs(score[k]) &gt; Math.abs(sc)) {</span>
+<span class="fc" id="L69">                    sc = score[k];</span>
+                }
+<span class="pc bpc" id="L71" title="2 of 6 branches missed.">                if (Double.isNaN(values[k]) || Double.isNaN(expected[k]) || expected[k] &lt;= 0) {</span>
+<span class="nc" id="L72">                    continue;</span>
+                }
+<span class="fc" id="L74">                double ratio = values[k] / expected[k];</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                if (ratio &lt; minRatio) {</span>
+<span class="fc" id="L76">                    minRatio = ratio;</span>
+<span class="fc" id="L77">                    minVal = values[k];</span>
+<span class="fc" id="L78">                    exp = expected[k];</span>
+                }
+            }
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">            double depth = Double.isInfinite(minRatio) ? 0 : Math.max(0, Math.min(1, 1 - minRatio));</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            if (depth &gt;= minDepth) {</span>
+<span class="fc" id="L83">                out.add(new Anomaly(r[0], r[1], depth, minVal, exp, sc));</span>
+            }
+<span class="fc" id="L85">        }</span>
+<span class="fc" id="L86">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

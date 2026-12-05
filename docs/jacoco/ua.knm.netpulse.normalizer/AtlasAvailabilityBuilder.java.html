@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AtlasAvailabilityBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">AtlasAvailabilityBuilder.java</span></div><h1>AtlasAvailabilityBuilder.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.repository.SignalPointRow;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Будує сигнал «частка онлайн-зондів» RIPE Atlas по області, провайдеру і країні на сітці.
+ * &lt;p&gt;
+ * Для кожного зонда з подій connect/disconnect відновлюються інтервали стану. У слоті
+ * враховується частка часу, коли зонд був підключений. Зонд не входить у знаменник,
+ * якщо його стан невідомий або він безперервно відключений довше за {@code deadAfter}
+ * (покинутий зонд — не ознака збою).
+ */
+public final class AtlasAvailabilityBuilder {
+
+    /** Сегмент стану зонда [start, end). */
+<span class="fc" id="L31">    public record Segment(long start, long end, Boolean connected) {</span>
+    }
+
+    private final Duration grid;
+    private final Duration deadAfter;
+    private final String country;
+    private final Set&lt;Integer&gt; monitoredAsns;
+
+    /**
+     * @param grid          крок сітки
+     * @param deadAfter     після якого часу відключений зонд вважається покинутим
+     * @param country       код країни
+     * @param monitoredAsns ASN, для яких будується сигнал
+     */
+<span class="fc" id="L45">    public AtlasAvailabilityBuilder(Duration grid, Duration deadAfter, String country, Collection&lt;Integer&gt; monitoredAsns) {</span>
+<span class="fc" id="L46">        this.grid = grid;</span>
+<span class="fc" id="L47">        this.deadAfter = deadAfter;</span>
+<span class="fc" id="L48">        this.country = country;</span>
+<span class="fc" id="L49">        this.monitoredAsns = Set.copyOf(monitoredAsns);</span>
+<span class="fc" id="L50">    }</span>
+
+    /**
+     * Обчислює сигнал для вікна.
+     *
+     * @param probes зонди
+     * @param events усі відомі події стану (будь-якого порядку)
+     * @param from   початок вікна
+     * @param to     кінець вікна
+     * @return точки {@code atlas.online} для країни, областей і провайдерів
+     */
+    public List&lt;SignalPointRow&gt; build(Collection&lt;Probe&gt; probes, Collection&lt;ProbeStatusEvent&gt; events, Instant from, Instant to) {
+<span class="fc" id="L62">        long g = grid.getSeconds();</span>
+<span class="fc" id="L63">        long start = TimeSeriesAligner.floor(from, grid).getEpochSecond();</span>
+<span class="fc" id="L64">        int n = (int) ((to.getEpochSecond() - start) / g);</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        if (n &lt;= 0) {</span>
+<span class="nc" id="L66">            return List.of();</span>
+        }
+<span class="fc" id="L68">        Map&lt;Long, List&lt;ProbeStatusEvent&gt;&gt; byProbe = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        for (ProbeStatusEvent e : events) {</span>
+<span class="fc" id="L70">            byProbe.computeIfAbsent(e.getProbeId(), k -&gt; new ArrayList&lt;&gt;()).add(e);</span>
+<span class="fc" id="L71">        }</span>
+<span class="fc" id="L72">        Map&lt;String, double[]&gt; sum = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L73">        Map&lt;String, int[]&gt; cnt = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (Probe p : probes) {</span>
+<span class="fc" id="L75">            List&lt;ProbeStatusEvent&gt; evs = byProbe.get(p.getId());</span>
+<span class="pc bpc" id="L76" title="2 of 4 branches missed.">            if (evs == null || evs.isEmpty()) {</span>
+<span class="nc" id="L77">                continue;</span>
+            }
+<span class="fc" id="L79">            List&lt;Segment&gt; segs = segments(evs, to.getEpochSecond());</span>
+<span class="fc" id="L80">            List&lt;String&gt; keys = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L81">            keys.add(country);</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">            if (p.getRegionKey() != null) {</span>
+<span class="fc" id="L83">                keys.add(p.getRegionKey());</span>
+            }
+<span class="pc bpc" id="L85" title="1 of 4 branches missed.">            if (p.getAsn() != null &amp;&amp; monitoredAsns.contains(p.getAsn())) {</span>
+<span class="fc" id="L86">                keys.add(ProviderDirectory.key(p.getAsn()));</span>
+            }
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L89">                long s0 = start + i * g;</span>
+<span class="fc" id="L90">                double frac = connectedFraction(segs, s0, s0 + g);</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">                if (Double.isNaN(frac)) {</span>
+<span class="fc" id="L92">                    continue;</span>
+                }
+<span class="fc bfc" id="L94" title="All 2 branches covered.">                for (String k : keys) {</span>
+<span class="fc" id="L95">                    sum.computeIfAbsent(k, x -&gt; new double[n])[i] += frac;</span>
+<span class="fc" id="L96">                    cnt.computeIfAbsent(k, x -&gt; new int[n])[i]++;</span>
+<span class="fc" id="L97">                }</span>
+            }
+<span class="fc" id="L99">        }</span>
+<span class="fc" id="L100">        List&lt;SignalPointRow&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        for (Map.Entry&lt;String, double[]&gt; e : sum.entrySet()) {</span>
+<span class="fc" id="L102">            int[] c = cnt.get(e.getKey());</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="pc bpc" id="L104" title="1 of 2 branches missed.">                if (c[i] &gt; 0) {</span>
+<span class="fc" id="L105">                    out.add(new SignalPointRow(e.getKey(), SignalType.ATLAS_ONLINE.key(), Instant.ofEpochSecond(start + i * g),</span>
+<span class="fc" id="L106">                            Source.ATLAS, e.getValue()[i] / c[i], false));</span>
+                }
+            }
+<span class="fc" id="L109">        }</span>
+<span class="fc" id="L110">        return out;</span>
+    }
+
+    /**
+     * Відновлює сегменти стану з подій (дублікати й однакові послідовні стани зливаються).
+     */
+    public List&lt;Segment&gt; segments(List&lt;ProbeStatusEvent&gt; evs, long until) {
+<span class="fc" id="L117">        List&lt;ProbeStatusEvent&gt; sorted = new ArrayList&lt;&gt;(evs);</span>
+<span class="fc" id="L118">        sorted.sort(Comparator.comparing(ProbeStatusEvent::getTs));</span>
+<span class="fc" id="L119">        List&lt;Segment&gt; segs = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L120">        ProbeStatusEvent first = sorted.get(0);</span>
+        // до першої події: якщо перша подія — відключення, зонд був підключений
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        segs.add(new Segment(Long.MIN_VALUE, first.getTs().getEpochSecond(), first.isConnected() ? null : Boolean.TRUE));</span>
+<span class="fc" id="L123">        Boolean state = first.isConnected();</span>
+<span class="fc" id="L124">        long since = first.getTs().getEpochSecond();</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        for (int i = 1; i &lt; sorted.size(); i++) {</span>
+<span class="fc" id="L126">            ProbeStatusEvent e = sorted.get(i);</span>
+<span class="pc bpc" id="L127" title="1 of 2 branches missed.">            if (e.isConnected() == state) {</span>
+<span class="nc" id="L128">                continue;</span>
+            }
+<span class="fc" id="L130">            long t = e.getTs().getEpochSecond();</span>
+<span class="fc" id="L131">            segs.add(new Segment(since, t, state));</span>
+<span class="fc" id="L132">            state = e.isConnected();</span>
+<span class="fc" id="L133">            since = t;</span>
+        }
+<span class="fc" id="L135">        segs.add(new Segment(since, Math.max(until, since), state));</span>
+<span class="fc" id="L136">        return segs;</span>
+    }
+
+    /**
+     * Частка часу [a, b), коли зонд був підключений, серед часу з відомим станом.
+     *
+     * @return частка або NaN, якщо зонд не враховується
+     */
+    public double connectedFraction(List&lt;Segment&gt; segs, long a, long b) {
+<span class="fc" id="L145">        long known = 0;</span>
+<span class="fc" id="L146">        long up = 0;</span>
+<span class="fc" id="L147">        long dead = deadAfter.getSeconds();</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (Segment s : segs) {</span>
+<span class="fc" id="L149">            long lo = Math.max(a, s.start());</span>
+<span class="fc" id="L150">            long hi = Math.min(b, s.end());</span>
+<span class="fc bfc" id="L151" title="All 4 branches covered.">            if (hi &lt;= lo || s.connected() == null) {</span>
+<span class="fc" id="L152">                continue;</span>
+            }
+<span class="fc bfc" id="L154" title="All 4 branches covered.">            if (!s.connected() &amp;&amp; lo - s.start() &gt; dead) {</span>
+<span class="fc" id="L155">                continue; // покинутий зонд</span>
+            }
+<span class="fc" id="L157">            known += hi - lo;</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">            if (s.connected()) {</span>
+<span class="fc" id="L159">                up += hi - lo;</span>
+            }
+<span class="fc" id="L161">        }</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        return known == 0 ? Double.NaN : (double) up / known;</span>
+    }
+
+    /**
+     * Зонди, які були відключені хоча б частину інтервалу [a, b).
+     *
+     * @param events події одного або кількох зондів
+     * @return ідентифікатори відключених зондів
+     */
+    public Set&lt;Long&gt; offlineDuring(Collection&lt;ProbeStatusEvent&gt; events, Instant a, Instant b) {
+<span class="fc" id="L172">        Map&lt;Long, List&lt;ProbeStatusEvent&gt;&gt; byProbe = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        for (ProbeStatusEvent e : events) {</span>
+<span class="fc" id="L174">            byProbe.computeIfAbsent(e.getProbeId(), k -&gt; new ArrayList&lt;&gt;()).add(e);</span>
+<span class="fc" id="L175">        }</span>
+<span class="fc" id="L176">        Set&lt;Long&gt; out = new TreeSet&lt;&gt;();</span>
+<span class="fc" id="L177">        byProbe.forEach((id, evs) -&gt; {</span>
+<span class="fc" id="L178">            double f = connectedFraction(segments(evs, b.getEpochSecond()), a.getEpochSecond(), b.getEpochSecond());</span>
+<span class="pc bpc" id="L179" title="1 of 4 branches missed.">            if (!Double.isNaN(f) &amp;&amp; f &lt; 0.999) {</span>
+<span class="fc" id="L180">                out.add(id);</span>
+            }
+<span class="fc" id="L182">        });</span>
+<span class="fc" id="L183">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

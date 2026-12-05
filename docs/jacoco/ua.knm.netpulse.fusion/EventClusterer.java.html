@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EventClusterer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">EventClusterer.java</span></div><h1>EventClusterer.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Групує події різних джерел в кластери: події однієї сутності об'єднуються, якщо
+ * їхні інтервали перетинаються з допуском ±tolerance (режим TOLERANCE) або мають
+ * IoU ≥ minIou (режим IOU). Кластер «росте» разом із межами.
+ */
+public final class EventClusterer {
+
+    /** Критерій збігу інтервалів. */
+<span class="fc" id="L19">    public enum Mode { TOLERANCE, IOU }</span>
+
+    private final Mode mode;
+    private final Duration tolerance;
+    private final double minIou;
+
+<span class="fc" id="L25">    public EventClusterer(Mode mode, Duration tolerance, double minIou) {</span>
+<span class="fc" id="L26">        this.mode = mode;</span>
+<span class="fc" id="L27">        this.tolerance = tolerance;</span>
+<span class="fc" id="L28">        this.minIou = minIou;</span>
+<span class="fc" id="L29">    }</span>
+
+    /** @return кластеризатор з допуском ±30 хв */
+    public static EventClusterer defaults() {
+<span class="fc" id="L33">        return new EventClusterer(Mode.TOLERANCE, Duration.ofMinutes(30), 0.1);</span>
+    }
+
+    /**
+     * @param events події (будь-який порядок)
+     * @return кластери, впорядковані за сутністю і часом
+     */
+    public List&lt;FusedEvent&gt; cluster(List&lt;EventView&gt; events) {
+<span class="fc" id="L41">        Map&lt;String, List&lt;EventView&gt;&gt; byEntity = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L42">        events.stream().sorted(Comparator.comparing(EventView::entityKey).thenComparing(EventView::start))</span>
+<span class="fc" id="L43">                .forEach(e -&gt; byEntity.computeIfAbsent(e.entityKey(), k -&gt; new ArrayList&lt;&gt;()).add(e));</span>
+<span class="fc" id="L44">        List&lt;FusedEvent&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;EventView&gt;&gt; en : byEntity.entrySet()) {</span>
+<span class="fc" id="L46">            List&lt;EventView&gt; current = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L47">            Instant cs = null;</span>
+<span class="fc" id="L48">            Instant ce = null;</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">            for (EventView e : en.getValue()) {</span>
+<span class="fc bfc" id="L50" title="All 4 branches covered.">                if (current.isEmpty() || matches(cs, ce, e)) {</span>
+<span class="fc" id="L51">                    current.add(e);</span>
+<span class="pc bpc" id="L52" title="1 of 4 branches missed.">                    cs = cs == null || e.start().isBefore(cs) ? e.start() : cs;</span>
+<span class="fc bfc" id="L53" title="All 4 branches covered.">                    ce = ce == null || e.end().isAfter(ce) ? e.end() : ce;</span>
+                } else {
+<span class="fc" id="L55">                    out.add(new FusedEvent(en.getKey(), List.copyOf(current)));</span>
+<span class="fc" id="L56">                    current.clear();</span>
+<span class="fc" id="L57">                    current.add(e);</span>
+<span class="fc" id="L58">                    cs = e.start();</span>
+<span class="fc" id="L59">                    ce = e.end();</span>
+                }
+<span class="fc" id="L61">            }</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">            if (!current.isEmpty()) {</span>
+<span class="fc" id="L63">                out.add(new FusedEvent(en.getKey(), List.copyOf(current)));</span>
+            }
+<span class="fc" id="L65">        }</span>
+<span class="fc" id="L66">        return out;</span>
+    }
+
+    private boolean matches(Instant cs, Instant ce, EventView e) {
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L71">            case TOLERANCE -&gt; IntervalMath.overlaps(cs, ce, e.start(), e.end(), tolerance);</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            case IOU -&gt; IntervalMath.iou(cs, ce, e.start(), e.end()) &gt;= minIou;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

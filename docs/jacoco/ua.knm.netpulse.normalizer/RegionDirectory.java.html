@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RegionDirectory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">RegionDirectory.java</span></div><h1>RegionDirectory.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.LinearRing;
+import org.locationtech.jts.geom.Point;
+import org.locationtech.jts.geom.Polygon;
+import org.locationtech.jts.geom.PrecisionModel;
+import org.locationtech.jts.index.strtree.STRtree;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Довідник областей України (ISO 3166-2:UA): межі з GeoJSON, геопривʼязка точок
+ * (point-in-polygon на JTS з індексом STR-tree) і нормалізація назв областей
+ * з різних джерел до ISO-кодів.
+ */
+@Component
+public class RegionDirectory {
+
+    /** Ресурс із межами областей. */
+    public static final String GEOJSON = &quot;geo/ua-regions.geojson&quot;;
+    /** Максимальна відстань (у градусах) для привʼязки точки поза полігонами (узбережжя). */
+    private static final double SNAP_DEGREES = 0.15;
+
+    /** Область: код, назви і геометрія. */
+<span class="fc" id="L43">    public record Region(String iso, String nameUk, String nameEn, Geometry geometry, Point centroid) {</span>
+    }
+
+<span class="fc" id="L46">    private final GeometryFactory gf = new GeometryFactory(new PrecisionModel(), 4326);</span>
+<span class="fc" id="L47">    private final Map&lt;String, Region&gt; byIso = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L48">    private final Map&lt;String, String&gt; byName = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L49">    private final STRtree index = new STRtree();</span>
+
+<span class="fc" id="L51">    public RegionDirectory(ObjectMapper mapper) {</span>
+<span class="fc" id="L52">        try (InputStream in = new ClassPathResource(GEOJSON).getInputStream()) {</span>
+<span class="fc" id="L53">            load(mapper.readTree(in));</span>
+<span class="nc" id="L54">        } catch (IOException e) {</span>
+<span class="nc" id="L55">            throw new UncheckedIOException(&quot;Cannot load &quot; + GEOJSON, e);</span>
+<span class="fc" id="L56">        }</span>
+<span class="fc" id="L57">        addManualAliases();</span>
+<span class="fc" id="L58">        index.build();</span>
+<span class="fc" id="L59">    }</span>
+
+    private void load(JsonNode root) {
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        for (JsonNode f : root.path(&quot;features&quot;)) {</span>
+<span class="fc" id="L63">            JsonNode p = f.path(&quot;properties&quot;);</span>
+<span class="fc" id="L64">            String iso = p.path(&quot;iso&quot;).asText();</span>
+<span class="fc" id="L65">            Geometry g = toGeometry(f.path(&quot;geometry&quot;));</span>
+<span class="fc" id="L66">            Region r = new Region(iso, p.path(&quot;name_uk&quot;).asText(), p.path(&quot;name_en&quot;).asText(), g, g.getInteriorPoint());</span>
+<span class="fc" id="L67">            byIso.put(iso, r);</span>
+<span class="fc" id="L68">            index.insert(g.getEnvelopeInternal(), r);</span>
+<span class="fc" id="L69">            alias(r.nameEn(), iso);</span>
+<span class="fc" id="L70">            alias(r.nameUk(), iso);</span>
+<span class="fc" id="L71">            alias(iso, iso);</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            for (JsonNode a : p.path(&quot;aliases&quot;)) {</span>
+<span class="fc" id="L73">                alias(a.asText(), iso);</span>
+<span class="fc" id="L74">            }</span>
+<span class="fc" id="L75">        }</span>
+<span class="fc" id="L76">    }</span>
+
+    private void addManualAliases() {
+        // Назви, що зустрічаються в IODA / NetAcuity та в українських джерелах
+<span class="fc" id="L80">        alias(&quot;Kiev City&quot;, &quot;UA-30&quot;);</span>
+<span class="fc" id="L81">        alias(&quot;Kyiv City&quot;, &quot;UA-30&quot;);</span>
+<span class="fc" id="L82">        alias(&quot;Kyiv&quot;, &quot;UA-30&quot;);</span>
+<span class="fc" id="L83">        alias(&quot;Київ&quot;, &quot;UA-30&quot;);</span>
+<span class="fc" id="L84">        alias(&quot;м. Київ&quot;, &quot;UA-30&quot;);</span>
+<span class="fc" id="L85">        alias(&quot;Kiev&quot;, &quot;UA-32&quot;);</span>
+<span class="fc" id="L86">        alias(&quot;Kyiv Oblast&quot;, &quot;UA-32&quot;);</span>
+<span class="fc" id="L87">        alias(&quot;Київська&quot;, &quot;UA-32&quot;);</span>
+<span class="fc" id="L88">        alias(&quot;Odesa&quot;, &quot;UA-51&quot;);</span>
+<span class="fc" id="L89">        alias(&quot;Zakarpattia&quot;, &quot;UA-21&quot;);</span>
+<span class="fc" id="L90">        alias(&quot;Khmelnytskyi&quot;, &quot;UA-68&quot;);</span>
+<span class="fc" id="L91">        alias(&quot;Vinnytsia&quot;, &quot;UA-05&quot;);</span>
+<span class="fc" id="L92">        alias(&quot;Zaporizhzhia&quot;, &quot;UA-23&quot;);</span>
+<span class="fc" id="L93">        alias(&quot;Dnipro&quot;, &quot;UA-12&quot;);</span>
+<span class="fc" id="L94">        alias(&quot;Dnipropetrovsk&quot;, &quot;UA-12&quot;);</span>
+<span class="fc" id="L95">        alias(&quot;Mykolaiv&quot;, &quot;UA-48&quot;);</span>
+<span class="fc" id="L96">        alias(&quot;Ivano-Frankivsk&quot;, &quot;UA-26&quot;);</span>
+<span class="fc" id="L97">        alias(&quot;Lviv&quot;, &quot;UA-46&quot;);</span>
+<span class="fc" id="L98">        alias(&quot;Ternopil&quot;, &quot;UA-61&quot;);</span>
+<span class="fc" id="L99">        alias(&quot;Luhansk&quot;, &quot;UA-09&quot;);</span>
+<span class="fc" id="L100">        alias(&quot;Donetsk&quot;, &quot;UA-14&quot;);</span>
+<span class="fc" id="L101">        alias(&quot;Autonomous Republic of Crimea&quot;, &quot;UA-43&quot;);</span>
+<span class="fc" id="L102">        alias(&quot;Sevastopol City&quot;, &quot;UA-40&quot;);</span>
+<span class="fc" id="L103">    }</span>
+
+    private void alias(String name, String iso) {
+<span class="fc" id="L106">        String n = normalizeName(name);</span>
+<span class="pc bpc" id="L107" title="1 of 2 branches missed.">        if (!n.isEmpty()) {</span>
+<span class="fc" id="L108">            byName.put(n, iso);</span>
+        }
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Нормалізує назву: нижній регістр, без діакритики, апострофів, пробілів і слів
+     * «oblast», «область», «region».
+     *
+     * @param name вихідна назва
+     * @return нормалізований ключ
+     */
+    public static String normalizeName(String name) {
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L121">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L123">        String s = Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll(&quot;\\p{M}&quot;, &quot;&quot;);</span>
+<span class="fc" id="L124">        s = s.toLowerCase(Locale.ROOT)</span>
+<span class="fc" id="L125">                .replace(&quot;oblast'&quot;, &quot;&quot;).replace(&quot;oblast&quot;, &quot;&quot;).replace(&quot;область&quot;, &quot;&quot;)</span>
+<span class="fc" id="L126">                .replace(&quot;region&quot;, &quot;&quot;).replace(&quot;obl.&quot;, &quot;&quot;);</span>
+<span class="fc" id="L127">        return s.replaceAll(&quot;[^\\p{L}\\p{N}]&quot;, &quot;&quot;);</span>
+    }
+
+    /**
+     * Перетворює назву області з будь-якого джерела на ISO-код.
+     *
+     * @param name назва (напр. «Kiev City», «L'viv», «Львівська область»)
+     * @return ISO-код або порожньо
+     */
+    public Optional&lt;String&gt; resolveName(String name) {
+<span class="fc" id="L137">        return Optional.ofNullable(byName.get(normalizeName(name)));</span>
+    }
+
+    /**
+     * Визначає область для точки (point-in-polygon). Точки поблизу кордону/узбережжя
+     * привʼязуються до найближчої області в межах {@value #SNAP_DEGREES}°.
+     *
+     * @param lat широта
+     * @param lon довгота
+     * @return ISO-код або порожньо, якщо точка поза Україною
+     */
+    public Optional&lt;String&gt; locate(double lat, double lon) {
+<span class="fc" id="L149">        Point p = gf.createPoint(new Coordinate(lon, lat));</span>
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L151">        List&lt;Region&gt; candidates = index.query(p.getEnvelopeInternal());</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        for (Region r : candidates) {</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (r.geometry().covers(p)) {</span>
+<span class="fc" id="L154">                return Optional.of(r.iso());</span>
+            }
+<span class="fc" id="L156">        }</span>
+<span class="fc" id="L157">        Region best = null;</span>
+<span class="fc" id="L158">        double bestDist = SNAP_DEGREES;</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        for (Region r : byIso.values()) {</span>
+<span class="fc" id="L160">            double d = r.geometry().distance(p);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">            if (d &lt; bestDist) {</span>
+<span class="fc" id="L162">                bestDist = d;</span>
+<span class="fc" id="L163">                best = r;</span>
+            }
+<span class="fc" id="L165">        }</span>
+<span class="fc" id="L166">        return Optional.ofNullable(best).map(Region::iso);</span>
+    }
+
+    /** @return усі області в порядку ISO-кодів */
+    public List&lt;Region&gt; regions() {
+<span class="fc" id="L171">        return Collections.unmodifiableList(new ArrayList&lt;&gt;(byIso.values()));</span>
+    }
+
+    /**
+     * @param iso ISO-код
+     * @return область
+     */
+    public Optional&lt;Region&gt; get(String iso) {
+<span class="fc" id="L179">        return Optional.ofNullable(byIso.get(iso));</span>
+    }
+
+    private Geometry toGeometry(JsonNode g) {
+<span class="fc" id="L183">        String type = g.path(&quot;type&quot;).asText();</span>
+<span class="fc" id="L184">        JsonNode coords = g.path(&quot;coordinates&quot;);</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (&quot;Polygon&quot;.equals(type)) {</span>
+<span class="fc" id="L186">            return polygon(coords);</span>
+        }
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">        if (&quot;MultiPolygon&quot;.equals(type)) {</span>
+<span class="fc" id="L189">            List&lt;Polygon&gt; polys = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">            for (JsonNode p : coords) {</span>
+<span class="fc" id="L191">                polys.add(polygon(p));</span>
+<span class="fc" id="L192">            }</span>
+<span class="fc" id="L193">            return gf.createMultiPolygon(polys.toArray(new Polygon[0]));</span>
+        }
+<span class="nc" id="L195">        throw new IllegalArgumentException(&quot;Unsupported geometry type: &quot; + type);</span>
+    }
+
+    private Polygon polygon(JsonNode rings) {
+<span class="fc" id="L199">        LinearRing shell = ring(rings.get(0));</span>
+<span class="fc" id="L200">        LinearRing[] holes = new LinearRing[rings.size() - 1];</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        for (int i = 1; i &lt; rings.size(); i++) {</span>
+<span class="fc" id="L202">            holes[i - 1] = ring(rings.get(i));</span>
+        }
+<span class="fc" id="L204">        return gf.createPolygon(shell, holes);</span>
+    }
+
+    private LinearRing ring(JsonNode pts) {
+<span class="fc" id="L208">        Coordinate[] cs = new Coordinate[pts.size()];</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        for (int i = 0; i &lt; pts.size(); i++) {</span>
+<span class="fc" id="L210">            cs[i] = new Coordinate(pts.get(i).get(0).asDouble(), pts.get(i).get(1).asDouble());</span>
+        }
+<span class="pc bpc" id="L212" title="1 of 2 branches missed.">        if (!cs[0].equals2D(cs[cs.length - 1])) {</span>
+<span class="nc" id="L213">            Coordinate[] closed = new Coordinate[cs.length + 1];</span>
+<span class="nc" id="L214">            System.arraycopy(cs, 0, closed, 0, cs.length);</span>
+<span class="nc" id="L215">            closed[cs.length] = cs[0];</span>
+<span class="nc" id="L216">            cs = closed;</span>
+        }
+<span class="fc" id="L218">        return gf.createLinearRing(cs);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

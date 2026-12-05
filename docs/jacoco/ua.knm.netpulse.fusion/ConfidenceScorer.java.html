@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConfidenceScorer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">ConfidenceScorer.java</span></div><h1>ConfidenceScorer.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+/**
+ * Оцінка достовірності узгодженої події (0..1):
+ * &lt;pre&gt;
+ * C = 0.40·min(1, N_src/3) + 0.15·min(1, N_sig/4) + 0.25·D
+ *   + 0.10·min(1, ln(1+T)/ln(1+360)) + 0.10·min(1, P/3)
+ * &lt;/pre&gt;
+ * де N_src — кількість незалежних джерел, N_sig — кількість сигналів, D — глибина падіння,
+ * T — тривалість у хвилинах, P — кількість відключених зондів Atlas.
+ */
+public final class ConfidenceScorer {
+
+    private ConfidenceScorer() {
+    }
+
+    /**
+     * @param e кластер подій
+     * @return достовірність 0..1
+     */
+    public static double score(FusedEvent e) {
+<span class="nc" id="L22">        return score(e.sources().size(), e.signals().size(), e.depth(), e.duration().toMinutes(), e.probesOffline());</span>
+    }
+
+    /**
+     * @return достовірність 0..1
+     */
+    public static double score(int sources, int signals, double depth, long minutes, int probesOffline) {
+<span class="fc" id="L29">        double src = Math.min(1.0, sources / 3.0);</span>
+<span class="fc" id="L30">        double sig = Math.min(1.0, signals / 4.0);</span>
+<span class="fc" id="L31">        double dep = Math.max(0, Math.min(1, depth));</span>
+<span class="fc" id="L32">        double dur = Math.min(1.0, Math.log1p(Math.max(0, minutes)) / Math.log1p(360));</span>
+<span class="fc" id="L33">        double prb = Math.min(1.0, probesOffline / 3.0);</span>
+<span class="fc" id="L34">        double c = 0.40 * src + 0.15 * sig + 0.25 * dep + 0.10 * dur + 0.10 * prb;</span>
+<span class="fc" id="L35">        return Math.round(c * 1000) / 1000.0;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

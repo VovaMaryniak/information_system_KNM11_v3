@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OpsController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web</a> &gt; <span class="el_source">OpsController.java</span></div><h1>OpsController.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ua.knm.netpulse.analytics.AlertService;
+import ua.knm.netpulse.analytics.HealthIndexService;
+import ua.knm.netpulse.domain.Alert;
+import ua.knm.netpulse.experiments.SnapshotService;
+import ua.knm.netpulse.scheduler.PipelineService;
+import ua.knm.netpulse.web.dto.Dtos;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Ручний запуск збору і сповіщення.
+ */
+@RestController
+@RequestMapping(&quot;/api&quot;)
+@Tag(name = &quot;Operations&quot;, description = &quot;Ручний запуск збору, сповіщення&quot;)
+public class OpsController {
+
+<span class="fc" id="L35">    private static final Logger log = LoggerFactory.getLogger(OpsController.class);</span>
+
+    private final PipelineService pipeline;
+    private final AlertService alerts;
+    private final HealthIndexService health;
+<span class="fc" id="L40">    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -&gt; {</span>
+<span class="nc" id="L41">        Thread t = new Thread(r, &quot;manual-collect&quot;);</span>
+<span class="nc" id="L42">        t.setDaemon(true);</span>
+<span class="nc" id="L43">        return t;</span>
+    });
+<span class="fc" id="L45">    private final AtomicBoolean running = new AtomicBoolean(false);</span>
+
+    private final SnapshotService snapshots;
+
+<span class="fc" id="L49">    public OpsController(PipelineService pipeline, AlertService alerts, HealthIndexService health, SnapshotService snapshots) {</span>
+<span class="fc" id="L50">        this.snapshots = snapshots;</span>
+<span class="fc" id="L51">        this.pipeline = pipeline;</span>
+<span class="fc" id="L52">        this.alerts = alerts;</span>
+<span class="fc" id="L53">        this.health = health;</span>
+<span class="fc" id="L54">    }</span>
+
+    @PostMapping(&quot;/collect&quot;)
+    @Operation(summary = &quot;Ручний запуск збору: source=all|ioda|atlas|ripe, mode=incremental|backfill. &quot;
+            + &quot;Виконується у фоні; результат — у /api/fetch-log&quot;)
+    public ResponseEntity&lt;Dtos.CollectResponse&gt; collect(@RequestParam(defaultValue = &quot;all&quot;) String source,
+                                                        @RequestParam(defaultValue = &quot;incremental&quot;) String mode) {
+<span class="fc" id="L61">        List&lt;String&gt; names = pipeline.resolve(source);</span>
+<span class="pc bpc" id="L62" title="2 of 4 branches missed.">        if (!&quot;incremental&quot;.equals(mode) &amp;&amp; !&quot;backfill&quot;.equals(mode)) {</span>
+<span class="fc" id="L63">            throw new IllegalArgumentException(&quot;mode must be incremental or backfill&quot;);</span>
+        }
+<span class="nc bnc" id="L65" title="All 2 branches missed.">        if (!running.compareAndSet(false, true)) {</span>
+<span class="nc" id="L66">            throw new IllegalStateException(&quot;A manual collection is already running&quot;);</span>
+        }
+<span class="nc" id="L68">        executor.submit(() -&gt; {</span>
+            try {
+<span class="nc bnc" id="L70" title="All 2 branches missed.">                var results = &quot;backfill&quot;.equals(mode) ? pipeline.runBackfill(true) : pipeline.runIncremental(names);</span>
+<span class="nc" id="L71">                results.forEach(r -&gt; log.info(&quot;Manual {} {}: {} ({} records)&quot;, mode, r.collector(), r.status(), r.records()));</span>
+<span class="nc" id="L72">                health.invalidate();</span>
+<span class="nc" id="L73">            } catch (RuntimeException e) {</span>
+<span class="nc" id="L74">                log.error(&quot;Manual collection failed&quot;, e);</span>
+            } finally {
+<span class="nc" id="L76">                running.set(false);</span>
+            }
+<span class="nc" id="L78">        });</span>
+<span class="nc" id="L79">        return ResponseEntity.status(HttpStatus.ACCEPTED)</span>
+<span class="nc" id="L80">                .body(new Dtos.CollectResponse(&quot;accepted&quot;, names, mode, &quot;Running in background, see /api/fetch-log&quot;));</span>
+    }
+
+    @PostMapping(&quot;/snapshot&quot;)
+    @Operation(summary = &quot;Експорт знімка даних для експериментів у data/snapshot-YYYY-MM-DD&quot;)
+    public java.util.Map&lt;String, String&gt; snapshot(@RequestParam(defaultValue = &quot;90&quot;) int days) {
+<span class="pc bpc" id="L86" title="3 of 4 branches missed.">        if (days &lt; 1 || days &gt; 365) {</span>
+<span class="fc" id="L87">            throw new IllegalArgumentException(&quot;days must be in [1, 365]&quot;);</span>
+        }
+<span class="nc" id="L89">        return java.util.Map.of(&quot;snapshot&quot;, snapshots.export(SnapshotService.defaultDir(), days).toAbsolutePath().toString());</span>
+    }
+
+    @GetMapping(&quot;/alerts&quot;)
+    @Operation(summary = &quot;Сповіщення (active=true — лише актуальні за останні 6 год)&quot;)
+    public List&lt;Alert&gt; alerts(@RequestParam(defaultValue = &quot;false&quot;) boolean active) {
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        return active ? alerts.active(Duration.ofHours(6)) : alerts.recent();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

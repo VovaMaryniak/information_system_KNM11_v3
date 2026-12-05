@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SnapshotService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.experiments</a> &gt; <span class="el_source">SnapshotService.java</span></div><h1>SnapshotService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.experiments;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.SourceEvent;
+import ua.knm.netpulse.normalizer.TimeSeriesAligner;
+import ua.knm.netpulse.repository.ProbeRepository;
+import ua.knm.netpulse.repository.ProbeStatusEventRepository;
+import ua.knm.netpulse.repository.SignalPointRow;
+import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.repository.SourceEventRepository;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Експорт даних з БД у знімок для відтворюваних експериментів.
+ */
+@Service
+public class SnapshotService {
+
+<span class="fc" id="L34">    private static final Logger log = LoggerFactory.getLogger(SnapshotService.class);</span>
+
+    private final SignalStore store;
+    private final SourceEventRepository events;
+    private final ProbeRepository probes;
+    private final ProbeStatusEventRepository statusEvents;
+    private final NetPulseProperties props;
+
+    public SnapshotService(SignalStore store, SourceEventRepository events, ProbeRepository probes,
+<span class="fc" id="L43">                           ProbeStatusEventRepository statusEvents, NetPulseProperties props) {</span>
+<span class="fc" id="L44">        this.store = store;</span>
+<span class="fc" id="L45">        this.events = events;</span>
+<span class="fc" id="L46">        this.probes = probes;</span>
+<span class="fc" id="L47">        this.statusEvents = statusEvents;</span>
+<span class="fc" id="L48">        this.props = props;</span>
+<span class="fc" id="L49">    }</span>
+
+    /** @return каталог знімка за замовчуванням {@code data/snapshot-YYYY-MM-DD} */
+    public static Path defaultDir() {
+<span class="nc" id="L53">        return Path.of(&quot;data&quot;, &quot;snapshot-&quot; + LocalDate.now(ZoneOffset.UTC));</span>
+    }
+
+    /**
+     * Експортує всі дані за останні {@code days} днів.
+     *
+     * @param dir  каталог
+     * @param days глибина
+     * @return каталог знімка
+     */
+    @Transactional(readOnly = true)
+    public Path export(Path dir, int days) {
+<span class="fc" id="L65">        Instant to = TimeSeriesAligner.floor(Instant.now(), props.getGrid());</span>
+<span class="fc" id="L66">        Instant from = TimeSeriesAligner.floor(to.minus(Duration.ofDays(days)), Duration.ofDays(1));</span>
+<span class="fc" id="L67">        long points = 0;</span>
+<span class="fc" id="L68">        try (SnapshotIO.Writer w = new SnapshotIO.Writer(dir)) {</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            for (Instant a = from; a.isBefore(to); a = a.plus(Duration.ofDays(1))) {</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">                Instant b = a.plus(Duration.ofDays(1)).isAfter(to) ? to : a.plus(Duration.ofDays(1));</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">                for (Map.Entry&lt;String, List&lt;SignalPointRow&gt;&gt; e : store.loadAll(a, b).entrySet()) {</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">                    for (SignalPointRow r : e.getValue()) {</span>
+<span class="fc" id="L73">                        w.signal(r.entityKey(), r.signal(), r.ts(), r.value());</span>
+<span class="fc" id="L74">                        points++;</span>
+<span class="fc" id="L75">                    }</span>
+<span class="fc" id="L76">                }</span>
+            }
+<span class="fc" id="L78">            StringBuilder ne = new StringBuilder(&quot;source,detector,entity,signal,start,end,score\n&quot;);</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            for (SourceEvent e : events.findOverlappingAny(List.of(SourceEvent.NATIVE_IODA), from, to)) {</span>
+<span class="fc" id="L80">                ne.append(e.getSource()).append(',').append(e.getDetector()).append(',').append(e.getEntityKey()).append(',')</span>
+<span class="fc" id="L81">                        .append(e.getSignal()).append(',').append(e.getStart().getEpochSecond()).append(',')</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">                        .append(e.getEnd().getEpochSecond()).append(',').append(e.getScore() == null ? 0 : e.getScore()).append('\n');</span>
+<span class="fc" id="L83">            }</span>
+<span class="fc" id="L84">            w.file(&quot;native_events.csv&quot;, ne.toString());</span>
+<span class="fc" id="L85">            StringBuilder pr = new StringBuilder(&quot;id,asn,region,lat,lon,status\n&quot;);</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">            for (Probe p : probes.findAll()) {</span>
+<span class="pc bpc" id="L87" title="1 of 2 branches missed.">                pr.append(p.getId()).append(',').append(p.getAsn() == null ? &quot;&quot; : p.getAsn()).append(',')</span>
+<span class="pc bpc" id="L88" title="1 of 2 branches missed.">                        .append(p.getRegionKey() == null ? &quot;&quot; : p.getRegionKey()).append(',')</span>
+<span class="pc bpc" id="L89" title="2 of 4 branches missed.">                        .append(p.getLat() == null ? &quot;&quot; : p.getLat()).append(',').append(p.getLon() == null ? &quot;&quot; : p.getLon()).append(',')</span>
+<span class="fc" id="L90">                        .append(p.getStatus()).append('\n');</span>
+<span class="fc" id="L91">            }</span>
+<span class="fc" id="L92">            w.file(&quot;probes.csv&quot;, pr.toString());</span>
+<span class="fc" id="L93">            StringBuilder pe = new StringBuilder(&quot;probe_id,ts,connected\n&quot;);</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">            for (ProbeStatusEvent e : statusEvents.findByTsBetweenOrderByTs(Instant.EPOCH, to)) {</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">                pe.append(e.getProbeId()).append(',').append(e.getTs().getEpochSecond()).append(',').append(e.isConnected() ? 1 : 0).append('\n');</span>
+<span class="fc" id="L96">            }</span>
+<span class="fc" id="L97">            w.file(&quot;probe_events.csv&quot;, pe.toString());</span>
+<span class="fc" id="L98">            w.meta(dir.getFileName().toString(), from, to, props.getGrid());</span>
+<span class="nc" id="L99">        } catch (IOException e) {</span>
+<span class="nc" id="L100">            throw new UncheckedIOException(&quot;Snapshot export failed&quot;, e);</span>
+<span class="fc" id="L101">        }</span>
+<span class="fc" id="L102">        log.info(&quot;Snapshot {}: {} signal points, period {} – {}&quot;, dir, points, from, to);</span>
+<span class="fc" id="L103">        return dir;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

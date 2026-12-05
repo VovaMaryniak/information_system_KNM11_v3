@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Alert.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">Alert.java</span></div><h1>Alert.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * Сповіщення про значне падіння сигналу області чи великого провайдера.
+ * Унікальне за ключем узгодженої події, тож повторний аналіз не дублює сповіщення.
+ */
+@Entity
+@Table(name = &quot;alert&quot;)
+public class Alert {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = &quot;event_key&quot;, nullable = false, unique = true, length = 128)
+    private String eventKey;
+
+    @Column(name = &quot;entity_key&quot;, nullable = false, length = 32)
+    private String entityKey;
+
+    @Column(name = &quot;created_at&quot;, nullable = false)
+    private Instant createdAt;
+
+    @Column(name = &quot;event_start&quot;, nullable = false)
+    private Instant eventStart;
+
+    @Column(name = &quot;event_end&quot;)
+    private Instant eventEnd;
+
+    private double depth;
+    private double confidence;
+
+    @Column(nullable = false, length = 16)
+    private String severity;
+
+    @Column(nullable = false, length = 500)
+    private String message;
+
+<span class="fc" id="L48">    protected Alert() {</span>
+<span class="fc" id="L49">    }</span>
+
+    public Alert(String eventKey, String entityKey, Instant createdAt, Instant eventStart, Instant eventEnd,
+<span class="fc" id="L52">                 double depth, double confidence, String severity, String message) {</span>
+<span class="fc" id="L53">        this.eventKey = eventKey;</span>
+<span class="fc" id="L54">        this.entityKey = entityKey;</span>
+<span class="fc" id="L55">        this.createdAt = createdAt;</span>
+<span class="fc" id="L56">        this.eventStart = eventStart;</span>
+<span class="fc" id="L57">        this.eventEnd = eventEnd;</span>
+<span class="fc" id="L58">        this.depth = depth;</span>
+<span class="fc" id="L59">        this.confidence = confidence;</span>
+<span class="fc" id="L60">        this.severity = severity;</span>
+<span class="fc" id="L61">        this.message = message;</span>
+<span class="fc" id="L62">    }</span>
+
+    /**
+     * Оновлює межі й оцінки, якщо подія ще триває.
+     *
+     * @param end        новий кінець
+     * @param depth      глибина
+     * @param confidence достовірність
+     */
+    public void update(Instant end, double depth, double confidence) {
+<span class="fc" id="L72">        this.eventEnd = end;</span>
+<span class="fc" id="L73">        this.depth = Math.max(this.depth, depth);</span>
+<span class="fc" id="L74">        this.confidence = Math.max(this.confidence, confidence);</span>
+<span class="fc" id="L75">    }</span>
+
+<span class="fc" id="L77">    public Long getId() { return id; }</span>
+<span class="fc" id="L78">    public String getEventKey() { return eventKey; }</span>
+<span class="fc" id="L79">    public String getEntityKey() { return entityKey; }</span>
+<span class="fc" id="L80">    public Instant getCreatedAt() { return createdAt; }</span>
+<span class="fc" id="L81">    public Instant getEventStart() { return eventStart; }</span>
+<span class="fc" id="L82">    public Instant getEventEnd() { return eventEnd; }</span>
+<span class="fc" id="L83">    public double getDepth() { return depth; }</span>
+<span class="fc" id="L84">    public double getConfidence() { return confidence; }</span>
+<span class="fc" id="L85">    public String getSeverity() { return severity; }</span>
+<span class="fc" id="L86">    public String getMessage() { return message; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

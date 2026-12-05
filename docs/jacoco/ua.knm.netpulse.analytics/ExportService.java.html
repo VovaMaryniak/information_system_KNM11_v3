@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ExportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">ExportService.java</span></div><h1>ExportService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Експорт узгоджених подій у CSV і GeoJSON (точка — центроїд області; для країни
+ * і провайдерів — центроїд України).
+ */
+@Service
+public class ExportService {
+
+<span class="fc" id="L21">    private static final double[] UA_CENTER = {31.17, 48.38};</span>
+
+    private final EntityRegistry registry;
+    private final ObjectMapper mapper;
+
+<span class="fc" id="L26">    public ExportService(EntityRegistry registry, ObjectMapper mapper) {</span>
+<span class="fc" id="L27">        this.registry = registry;</span>
+<span class="fc" id="L28">        this.mapper = mapper;</span>
+<span class="fc" id="L29">    }</span>
+
+    /**
+     * @param events події
+     * @return CSV (UTF-8, роздільник «,»)
+     */
+    public String toCsv(List&lt;OutageEvent&gt; events) {
+<span class="fc" id="L36">        StringBuilder sb = new StringBuilder(</span>
+                &quot;id,entity_key,entity_name,start_utc,end_utc,duration_min,depth,confidence,sources,signals,first_source,probes_offline,detector,fusion\n&quot;);
+<span class="fc bfc" id="L38" title="All 2 branches covered.">        for (OutageEvent o : events) {</span>
+<span class="fc" id="L39">            sb.append(o.getId()).append(',')</span>
+<span class="fc" id="L40">                    .append(o.getEntityKey()).append(',')</span>
+<span class="fc" id="L41">                    .append(csv(registry.displayName(o.getEntityKey()))).append(',')</span>
+<span class="fc" id="L42">                    .append(o.getStart()).append(',')</span>
+<span class="fc" id="L43">                    .append(o.getEnd()).append(',')</span>
+<span class="fc" id="L44">                    .append(o.durationMinutes()).append(',')</span>
+<span class="fc" id="L45">                    .append(String.format(Locale.ROOT, &quot;%.3f,%.3f&quot;, o.getDepth(), o.getConfidence())).append(',')</span>
+<span class="fc" id="L46">                    .append(o.getSourceCount()).append(',')</span>
+<span class="fc" id="L47">                    .append(o.getSignalCount()).append(',')</span>
+<span class="fc" id="L48">                    .append(o.getFirstSource()).append(',')</span>
+<span class="fc" id="L49">                    .append(o.getProbesOffline()).append(',')</span>
+<span class="fc" id="L50">                    .append(o.getDetector()).append(',')</span>
+<span class="fc" id="L51">                    .append(o.getFusion()).append('\n');</span>
+<span class="fc" id="L52">        }</span>
+<span class="fc" id="L53">        return sb.toString();</span>
+    }
+
+    private static String csv(String s) {
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">        if (s == null) {</span>
+<span class="nc" id="L58">            return &quot;&quot;;</span>
+        }
+<span class="pc bpc" id="L60" title="2 of 4 branches missed.">        return s.contains(&quot;,&quot;) || s.contains(&quot;\&quot;&quot;) ? &quot;\&quot;&quot; + s.replace(&quot;\&quot;&quot;, &quot;\&quot;\&quot;&quot;) + &quot;\&quot;&quot; : s;</span>
+    }
+
+    /**
+     * @param events події
+     * @return GeoJSON FeatureCollection
+     */
+    public String toGeoJson(List&lt;OutageEvent&gt; events) {
+<span class="fc" id="L68">        ObjectNode fc = mapper.createObjectNode();</span>
+<span class="fc" id="L69">        fc.put(&quot;type&quot;, &quot;FeatureCollection&quot;);</span>
+<span class="fc" id="L70">        ArrayNode features = fc.putArray(&quot;features&quot;);</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        for (OutageEvent o : events) {</span>
+<span class="fc" id="L72">            ObjectNode f = features.addObject();</span>
+<span class="fc" id="L73">            f.put(&quot;type&quot;, &quot;Feature&quot;);</span>
+<span class="fc" id="L74">            MonitoredEntity e = registry.get(o.getEntityKey()).orElse(null);</span>
+<span class="fc" id="L75">            ObjectNode g = f.putObject(&quot;geometry&quot;);</span>
+<span class="fc" id="L76">            g.put(&quot;type&quot;, &quot;Point&quot;);</span>
+<span class="fc" id="L77">            ArrayNode c = g.putArray(&quot;coordinates&quot;);</span>
+<span class="pc bpc" id="L78" title="1 of 4 branches missed.">            if (e != null &amp;&amp; e.getLat() != null) {</span>
+<span class="fc" id="L79">                c.add(e.getLon()).add(e.getLat());</span>
+            } else {
+<span class="fc" id="L81">                c.add(UA_CENTER[0]).add(UA_CENTER[1]);</span>
+            }
+<span class="fc" id="L83">            ObjectNode p = f.putObject(&quot;properties&quot;);</span>
+<span class="fc" id="L84">            p.put(&quot;id&quot;, o.getId());</span>
+<span class="fc" id="L85">            p.put(&quot;entity&quot;, o.getEntityKey());</span>
+<span class="fc" id="L86">            p.put(&quot;name&quot;, registry.displayName(o.getEntityKey()));</span>
+<span class="fc" id="L87">            p.put(&quot;start&quot;, o.getStart().toString());</span>
+<span class="fc" id="L88">            p.put(&quot;end&quot;, o.getEnd().toString());</span>
+<span class="fc" id="L89">            p.put(&quot;durationMin&quot;, o.durationMinutes());</span>
+<span class="fc" id="L90">            p.put(&quot;depth&quot;, o.getDepth());</span>
+<span class="fc" id="L91">            p.put(&quot;confidence&quot;, o.getConfidence());</span>
+<span class="fc" id="L92">            p.put(&quot;sources&quot;, o.getSourceCount());</span>
+<span class="fc" id="L93">            p.put(&quot;firstSource&quot;, String.valueOf(o.getFirstSource()));</span>
+<span class="fc" id="L94">            p.put(&quot;probesOffline&quot;, o.getProbesOffline());</span>
+<span class="fc" id="L95">            p.put(&quot;detector&quot;, o.getDetector());</span>
+<span class="fc" id="L96">            p.put(&quot;fusion&quot;, o.getFusion());</span>
+<span class="fc" id="L97">        }</span>
+        try {
+<span class="fc" id="L99">            return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(fc);</span>
+<span class="nc" id="L100">        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {</span>
+<span class="nc" id="L101">            throw new IllegalStateException(&quot;GeoJSON serialization failed&quot;, ex);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

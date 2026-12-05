@@ -219,7 +219,7 @@ class PipelineIntegrationTest {
         Files.writeString(gt, "start_utc,end_utc,entities,description,reference\n# comment\n"
                 + dropStart.toString().replace("Z", "") + "," + dropEnd.toString().replace("Z", "") + ",UA-30;AS15895,test incident,\n");
         ExperimentRunner.Config cfg = new ExperimentRunner.Config(List.of("threshold", "robust-z", "cusum", "stl"),
-                List.of("union", "majority", "weighted"), tmp.resolve("results"), 42, true, true, gt, Duration.ofMinutes(30), 0.75);
+                List.of("union", "majority", "weighted"), tmp.resolve("results"), 42, true, true, gt, Duration.ofMinutes(30), Double.NaN);
         Path out = new ExperimentRunner(cfg).run(s);
         List<String> files = new ArrayList<>();
         try (var st = Files.list(out)) {

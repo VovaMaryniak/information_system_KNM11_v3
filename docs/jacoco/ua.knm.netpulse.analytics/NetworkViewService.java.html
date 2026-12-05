@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NetworkViewService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">NetworkViewService.java</span></div><h1>NetworkViewService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.normalizer.IngestService;
+import ua.knm.netpulse.normalizer.SeasonalBaseline;
+import ua.knm.netpulse.normalizer.TimeSeriesAligner;
+import ua.knm.netpulse.repository.OutageEventRepository;
+import ua.knm.netpulse.repository.ProbeRepository;
+import ua.knm.netpulse.repository.SignalPointRow;
+import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.web.dto.Dtos;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Подання даних для інтерфейсу: стан мережі в момент часу (карта, «програвач» історії),
+ * часові ряди з нормалізацією, деталі узгодженої події.
+ */
+@Service
+public class NetworkViewService {
+
+    private final SignalStore store;
+    private final HealthIndexService health;
+    private final EntityRegistry registry;
+    private final ProbeRepository probes;
+    private final IngestService ingest;
+    private final OutageEventRepository outages;
+    private final NetPulseProperties props;
+
+    public NetworkViewService(SignalStore store, HealthIndexService health, EntityRegistry registry, ProbeRepository probes,
+<span class="fc" id="L46">                              IngestService ingest, OutageEventRepository outages, NetPulseProperties props) {</span>
+<span class="fc" id="L47">        this.store = store;</span>
+<span class="fc" id="L48">        this.health = health;</span>
+<span class="fc" id="L49">        this.registry = registry;</span>
+<span class="fc" id="L50">        this.probes = probes;</span>
+<span class="fc" id="L51">        this.ingest = ingest;</span>
+<span class="fc" id="L52">        this.outages = outages;</span>
+<span class="fc" id="L53">        this.props = props;</span>
+<span class="fc" id="L54">    }</span>
+
+    /**
+     * Стан мережі в момент часу.
+     *
+     * @param at       момент (null — поточний)
+     * @param detector детектор
+     * @param fusion   стратегія
+     * @return знімок
+     */
+    @Transactional(readOnly = true)
+    public Dtos.MapStateDto mapState(Instant at, String detector, String fusion) {
+<span class="fc" id="L66">        Map&lt;String, HealthIndexService.Health&gt; h = health.compute(at);</span>
+<span class="fc" id="L67">        List&lt;Dtos.EntityStateDto&gt; entities = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">        for (MonitoredEntity e : registry.all()) {</span>
+<span class="fc" id="L69">            HealthIndexService.Health x = h.get(e.getKey());</span>
+<span class="fc" id="L70">            entities.add(new Dtos.EntityStateDto(e.getKey(), e.getType().name(), e.getNameUk(),</span>
+<span class="fc bfc" id="L71" title="All 6 branches covered.">                    x == null ? null : x.index(), x == null ? Map.of() : x.signals(), x == null ? null : x.latest(),</span>
+<span class="fc" id="L72">                    e.getLat(), e.getLon()));</span>
+<span class="fc" id="L73">        }</span>
+<span class="fc" id="L74">        List&lt;Dtos.ProbeStateDto&gt; ps = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        Map&lt;Long, Boolean&gt; states = at == null ? null : ingest.probeStatesAt(at);</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">        for (Probe p : probes.findAll()) {</span>
+            Boolean online;
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (states == null) {</span>
+<span class="pc bpc" id="L79" title="3 of 4 branches missed.">                online = &quot;Connected&quot;.equals(p.getStatus()) ? Boolean.TRUE : &quot;Disconnected&quot;.equals(p.getStatus()) ? Boolean.FALSE : null;</span>
+            } else {
+<span class="fc" id="L81">                online = states.get(p.getId());</span>
+            }
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">            if (online == null) {</span>
+<span class="nc" id="L84">                continue;</span>
+            }
+<span class="fc" id="L86">            ps.add(new Dtos.ProbeStateDto(p.getId(), p.getLat(), p.getLon(), p.getRegionKey(), p.getAsn(), online));</span>
+<span class="fc" id="L87">        }</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        Instant t = at == null ? Instant.now() : at;</span>
+<span class="fc" id="L89">        List&lt;Dtos.OutageDto&gt; active = outages.search(detector, fusion, t.minus(Duration.ofMinutes(30)), t, 0).stream()</span>
+<span class="fc" id="L90">                .map(o -&gt; Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()))).toList();</span>
+<span class="fc" id="L91">        return new Dtos.MapStateDto(at, entities, ps, active);</span>
+    }
+
+    /**
+     * Часові ряди сутності.
+     *
+     * @param entity  ключ сутності
+     * @param signals сигнали (порожньо — усі)
+     * @param from    початок
+     * @param to      кінець
+     * @return ряди з нормалізованими значеннями (v / медіана того самого часу доби за 7 днів)
+     */
+    @Transactional(readOnly = true)
+    public List&lt;Dtos.SeriesDto&gt; series(String entity, Set&lt;String&gt; signals, Instant from, Instant to) {
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (registry.get(entity).isEmpty()) {</span>
+<span class="fc" id="L106">            throw new NoSuchElementException(&quot;Unknown entity: &quot; + entity);</span>
+        }
+<span class="fc" id="L108">        Duration grid = props.getGrid();</span>
+<span class="fc" id="L109">        Instant f = TimeSeriesAligner.floor(from, grid);</span>
+<span class="fc" id="L110">        Instant lookback = f.minus(Duration.ofDays(8));</span>
+<span class="fc" id="L111">        TimeSeriesAligner aligner = ingest.aligner();</span>
+<span class="fc" id="L112">        SeasonalBaseline baseline = SeasonalBaseline.standard();</span>
+<span class="fc" id="L113">        List&lt;Dtos.SeriesDto&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        for (SignalType st : SignalType.values()) {</span>
+<span class="fc bfc" id="L115" title="All 4 branches covered.">            if (!signals.isEmpty() &amp;&amp; !signals.contains(st.key())) {</span>
+<span class="fc" id="L116">                continue;</span>
+            }
+<span class="fc" id="L118">            List&lt;SignalPointRow&gt; rows = store.load(entity, st.key(), lookback, to);</span>
+<span class="fc bfc" id="L119" title="All 4 branches covered.">            if (rows.stream().noneMatch(r -&gt; !r.ts().isBefore(f))) {</span>
+<span class="fc" id="L120">                continue;</span>
+            }
+<span class="fc" id="L122">            double[] raw = aligner.toArray(rows, lookback, to);</span>
+<span class="fc" id="L123">            double[] hv = Arrays.stream(raw).map(st::healthValue).toArray();</span>
+<span class="fc" id="L124">            double[] norm = SeasonalBaseline.normalize(hv, baseline.median(hv));</span>
+<span class="pc" id="L125">            Map&lt;Instant, Boolean&gt; filled = rows.stream().collect(Collectors.toMap(SignalPointRow::ts, SignalPointRow::filled, (a, b) -&gt; a));</span>
+<span class="fc" id="L126">            List&lt;Dtos.PointDto&gt; pts = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L127">            int offset = (int) Duration.between(lookback, f).dividedBy(grid);</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">            for (int i = offset; i &lt; raw.length; i++) {</span>
+<span class="fc bfc" id="L129" title="All 2 branches covered.">                if (Double.isNaN(raw[i])) {</span>
+<span class="fc" id="L130">                    continue;</span>
+                }
+<span class="fc" id="L132">                Instant ts = lookback.plus(grid.multipliedBy(i));</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">                pts.add(new Dtos.PointDto(ts, raw[i], Double.isNaN(norm[i]) ? null : Math.round(norm[i] * 1000) / 1000.0,</span>
+<span class="fc" id="L134">                        filled.getOrDefault(ts, false)));</span>
+            }
+<span class="fc" id="L136">            out.add(new Dtos.SeriesDto(entity, st.key(), st.source().name(), st.label(), pts));</span>
+        }
+<span class="fc" id="L138">        return out;</span>
+    }
+
+    /**
+     * Деталі узгодженої події: внески джерел, відключені зонди, ряди всіх сигналів навколо інтервалу.
+     *
+     * @param id ідентифікатор
+     * @return деталі
+     */
+    @Transactional(readOnly = true)
+    public Dtos.OutageDetailDto outage(long id) {
+<span class="fc" id="L149">        OutageEvent o = outages.findWithContributionsById(id).orElseThrow(() -&gt; new NoSuchElementException(&quot;Outage &quot; + id + &quot; not found&quot;));</span>
+<span class="fc" id="L150">        Duration pad = Duration.ofMinutes(Math.max(120, o.durationMinutes()));</span>
+<span class="fc" id="L151">        List&lt;Dtos.SeriesDto&gt; series = series(o.getEntityKey(), Set.of(), o.getStart().minus(pad), o.getEnd().plus(pad));</span>
+<span class="fc" id="L152">        List&lt;Dtos.ProbeDto&gt; off = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L153" title="2 of 4 branches missed.">        if (o.getOfflineProbeIds() != null &amp;&amp; !o.getOfflineProbeIds().isBlank()) {</span>
+<span class="fc" id="L154">            List&lt;Long&gt; ids = Arrays.stream(o.getOfflineProbeIds().split(&quot;,&quot;)).map(Long::parseLong).toList();</span>
+<span class="fc" id="L155">            probes.findAllById(ids).forEach(p -&gt; off.add(Dtos.ProbeDto.of(p)));</span>
+        }
+<span class="fc" id="L157">        return new Dtos.OutageDetailDto(Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey())),</span>
+<span class="fc" id="L158">                o.getContributions().stream().map(Dtos.ContributionDto::of).toList(), off, series);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

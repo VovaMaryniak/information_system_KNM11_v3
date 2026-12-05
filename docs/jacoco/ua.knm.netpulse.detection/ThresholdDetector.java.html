@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThresholdDetector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.detection</a> &gt; <span class="el_source">ThresholdDetector.java</span></div><h1>ThresholdDetector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.detection;
+
+import ua.knm.netpulse.normalizer.SeasonalBaseline;
+
+import java.util.List;
+
+/**
+ * Метод 1. Рухомий поріг: аномалія, якщо {@code v_t &lt; k · b_t}, де {@code b_t} — медіана
+ * значень за попередні {@code days} днів у той самий час доби.
+ */
+public class ThresholdDetector implements AnomalyDetector {
+
+    private final double k;
+    private final SeasonalBaseline baseline;
+    private final IntervalExtractor extractor;
+
+    /**
+     * @param k         частка базового рівня (0.8 → падіння на 20%)
+     * @param days      глибина вікна базового рівня, днів
+     * @param extractor правила побудови інтервалів
+     */
+<span class="fc" id="L22">    public ThresholdDetector(double k, int days, IntervalExtractor extractor) {</span>
+<span class="fc" id="L23">        this.k = k;</span>
+<span class="fc" id="L24">        this.baseline = new SeasonalBaseline(144, days, 1);</span>
+<span class="fc" id="L25">        this.extractor = extractor;</span>
+<span class="fc" id="L26">    }</span>
+
+    @Override
+    public String id() {
+<span class="fc" id="L30">        return &quot;threshold&quot;;</span>
+    }
+
+    @Override
+    public String label() {
+<span class="fc" id="L35">        return &quot;Рухомий поріг (k·медіана)&quot;;</span>
+    }
+
+    @Override
+    public List&lt;Anomaly&gt; detect(double[] v, int evalFrom) {
+<span class="fc" id="L40">        double[] b = baseline.median(v);</span>
+<span class="fc" id="L41">        boolean[] flags = new boolean[v.length];</span>
+<span class="fc" id="L42">        double[] score = new double[v.length];</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        for (int i = 0; i &lt; v.length; i++) {</span>
+<span class="pc bpc" id="L44" title="1 of 6 branches missed.">            if (Double.isNaN(v[i]) || Double.isNaN(b[i]) || b[i] &lt;= 0) {</span>
+<span class="fc" id="L45">                score[i] = Double.NaN;</span>
+<span class="fc" id="L46">                continue;</span>
+            }
+<span class="fc" id="L48">            score[i] = v[i] / b[i];</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">            flags[i] = v[i] &lt; k * b[i];</span>
+        }
+<span class="fc" id="L51">        return extractor.extract(flags, v, b, score, evalFrom);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FetchLog.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">FetchLog.java</span></div><h1>FetchLog.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * Журнал запусків збору даних (один запис на запуск колектора).
+ */
+@Entity
+@Table(name = &quot;fetch_log&quot;)
+public class FetchLog {
+
+    /** Стан завершення запуску. */
+<span class="fc" id="L20">    public enum Status { RUNNING, OK, FAILED }</span>
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 32)
+    private String collector;
+
+    @Column(nullable = false, length = 16)
+    private String mode;
+
+    @Column(name = &quot;window_from&quot;)
+    private Instant windowFrom;
+
+    @Column(name = &quot;window_to&quot;)
+    private Instant windowTo;
+
+    @Column(name = &quot;started_at&quot;, nullable = false)
+    private Instant startedAt;
+
+    @Column(name = &quot;finished_at&quot;)
+    private Instant finishedAt;
+
+    @Column(nullable = false, length = 16)
+    private String status;
+
+    private int requests;
+    private int records;
+
+    @Column(length = 2000)
+    private String message;
+
+<span class="fc" id="L53">    protected FetchLog() {</span>
+<span class="fc" id="L54">    }</span>
+
+<span class="fc" id="L56">    public FetchLog(String collector, String mode, Instant windowFrom, Instant windowTo, Instant startedAt) {</span>
+<span class="fc" id="L57">        this.collector = collector;</span>
+<span class="fc" id="L58">        this.mode = mode;</span>
+<span class="fc" id="L59">        this.windowFrom = windowFrom;</span>
+<span class="fc" id="L60">        this.windowTo = windowTo;</span>
+<span class="fc" id="L61">        this.startedAt = startedAt;</span>
+<span class="fc" id="L62">        this.status = Status.RUNNING.name();</span>
+<span class="fc" id="L63">    }</span>
+
+    /**
+     * Позначає запуск завершеним.
+     *
+     * @param status   результат
+     * @param requests кількість HTTP-запитів
+     * @param records  кількість збережених записів
+     * @param message  повідомлення (помилка або підсумок)
+     */
+    public void finish(Status status, int requests, int records, String message) {
+<span class="fc" id="L74">        this.status = status.name();</span>
+<span class="fc" id="L75">        this.requests = requests;</span>
+<span class="fc" id="L76">        this.records = records;</span>
+<span class="fc" id="L77">        this.finishedAt = Instant.now();</span>
+<span class="pc bpc" id="L78" title="1 of 2 branches missed.">        this.message = message == null ? null : message.substring(0, Math.min(message.length(), 1990));</span>
+<span class="fc" id="L79">    }</span>
+
+<span class="nc" id="L81">    public Long getId() { return id; }</span>
+<span class="nc" id="L82">    public String getCollector() { return collector; }</span>
+<span class="nc" id="L83">    public String getMode() { return mode; }</span>
+<span class="nc" id="L84">    public Instant getWindowFrom() { return windowFrom; }</span>
+<span class="nc" id="L85">    public Instant getWindowTo() { return windowTo; }</span>
+<span class="nc" id="L86">    public Instant getStartedAt() { return startedAt; }</span>
+<span class="nc" id="L87">    public Instant getFinishedAt() { return finishedAt; }</span>
+<span class="fc" id="L88">    public String getStatus() { return status; }</span>
+<span class="nc" id="L89">    public int getRequests() { return requests; }</span>
+<span class="nc" id="L90">    public int getRecords() { return records; }</span>
+<span class="fc" id="L91">    public String getMessage() { return message; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

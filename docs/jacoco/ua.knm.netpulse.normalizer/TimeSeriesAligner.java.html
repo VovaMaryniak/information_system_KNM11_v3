@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TimeSeriesAligner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">TimeSeriesAligner.java</span></div><h1>TimeSeriesAligner.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import ua.knm.netpulse.collector.dto.RawObservation;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.repository.SignalPointRow;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Вирівнювання часових рядів різної гранулярності на єдину сітку (за замовчуванням 10 хв, UTC).
+ * &lt;ul&gt;
+ *   &lt;li&gt;дрібніший за сітку крок (BGP 5 хв, Atlas 4 хв) — агрегація в слоті (середнє/останнє/сума);&lt;/li&gt;
+ *   &lt;li&gt;крупніший крок (GTR 30 хв, RIPEstat 1–8 год) — значення поширюється на всі слоти
+ *       свого інтервалу (для сум — рівномірно ділиться), такі слоти позначаються як {@code filled};&lt;/li&gt;
+ *   &lt;li&gt;короткі пропуски (до {@code maxGapSlots}) заповнюються лінійною інтерполяцією.&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public final class TimeSeriesAligner {
+
+    private final Duration grid;
+    private final int maxGapSlots;
+
+    /**
+     * @param grid        крок сітки
+     * @param maxGapSlots максимальна довжина пропуску (у слотах) для інтерполяції
+     */
+<span class="fc" id="L35">    public TimeSeriesAligner(Duration grid, int maxGapSlots) {</span>
+<span class="fc" id="L36">        this.grid = grid;</span>
+<span class="fc" id="L37">        this.maxGapSlots = maxGapSlots;</span>
+<span class="fc" id="L38">    }</span>
+
+    /** @return крок сітки */
+    public Duration grid() {
+<span class="nc" id="L42">        return grid;</span>
+    }
+
+    /**
+     * Округлення часу вниз до початку слоту.
+     *
+     * @param t    час
+     * @param grid крок
+     * @return початок слоту
+     */
+    public static Instant floor(Instant t, Duration grid) {
+<span class="fc" id="L53">        long g = grid.getSeconds();</span>
+<span class="fc" id="L54">        return Instant.ofEpochSecond(Math.floorDiv(t.getEpochSecond(), g) * g);</span>
+    }
+
+    /**
+     * Вирівнює спостереження одного ряду (одна сутність, один сигнал).
+     *
+     * @param obs    сирі спостереження
+     * @param type   тип сигналу (визначає агрегацію)
+     * @param source джерело
+     * @return точки сітки, впорядковані за часом
+     */
+    public List&lt;SignalPointRow&gt; align(List&lt;RawObservation&gt; obs, SignalType type, Source source) {
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        if (obs.isEmpty()) {</span>
+<span class="fc" id="L67">            return List.of();</span>
+        }
+<span class="fc" id="L69">        String entity = obs.get(0).entityKey();</span>
+<span class="fc" id="L70">        long g = grid.getSeconds();</span>
+<span class="fc" id="L71">        TreeMap&lt;Long, double[]&gt; acc = new TreeMap&lt;&gt;(); // slot -&gt; [sum, count, last, lastTs, filledFlag]</span>
+<span class="fc" id="L72">        List&lt;RawObservation&gt; sorted = new ArrayList&lt;&gt;(obs);</span>
+<span class="fc" id="L73">        sorted.sort(Comparator.comparing(RawObservation::ts));</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (RawObservation o : sorted) {</span>
+<span class="fc" id="L75">            long slot = Math.floorDiv(o.ts().getEpochSecond(), g) * g;</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">            int span = o.stepSeconds() &gt; g ? (int) Math.max(1, o.stepSeconds() / g) : 1;</span>
+<span class="pc bpc" id="L77" title="1 of 4 branches missed.">            double v = type.aggregation() == SignalType.Aggregation.SUM &amp;&amp; span &gt; 1 ? o.value() / span : o.value();</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            for (int k = 0; k &lt; span; k++) {</span>
+<span class="fc" id="L79">                long s = slot + k * g;</span>
+<span class="fc" id="L80">                double[] a = acc.computeIfAbsent(s, x -&gt; new double[]{0, 0, Double.NaN, Double.NEGATIVE_INFINITY, 1});</span>
+<span class="fc" id="L81">                a[0] += v;</span>
+<span class="fc" id="L82">                a[1] += 1;</span>
+<span class="fc" id="L83">                a[2] = v;</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">                if (k == 0) {</span>
+<span class="fc" id="L85">                    a[4] = 0; // хоча б одне пряме спостереження</span>
+                }
+            }
+<span class="fc" id="L88">        }</span>
+<span class="fc" id="L89">        List&lt;SignalPointRow&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L90">        Long prevSlot = null;</span>
+<span class="fc" id="L91">        double prevVal = Double.NaN;</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        for (Map.Entry&lt;Long, double[]&gt; e : acc.entrySet()) {</span>
+<span class="fc" id="L93">            double[] a = e.getValue();</span>
+<span class="fc bfc" id="L94" title="All 3 branches covered.">            double val = switch (type.aggregation()) {</span>
+<span class="fc" id="L95">                case MEAN -&gt; a[0] / a[1];</span>
+<span class="fc" id="L96">                case LAST -&gt; a[2];</span>
+<span class="fc" id="L97">                case SUM -&gt; a[0];</span>
+            };
+<span class="fc" id="L99">            long slot = e.getKey();</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">            if (prevSlot != null) {</span>
+<span class="fc" id="L101">                long gapSlots = (slot - prevSlot) / g - 1;</span>
+<span class="fc bfc" id="L102" title="All 4 branches covered.">                if (gapSlots &gt; 0 &amp;&amp; gapSlots &lt;= maxGapSlots) {</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">                    for (int k = 1; k &lt;= gapSlots; k++) {</span>
+<span class="fc" id="L104">                        double interp = prevVal + (val - prevVal) * k / (gapSlots + 1);</span>
+<span class="fc" id="L105">                        out.add(new SignalPointRow(entity, type.key(), Instant.ofEpochSecond(prevSlot + k * g), source, interp, true));</span>
+                    }
+                }
+            }
+<span class="fc bfc" id="L109" title="All 2 branches covered.">            out.add(new SignalPointRow(entity, type.key(), Instant.ofEpochSecond(slot), source, val, a[4] &gt; 0));</span>
+<span class="fc" id="L110">            prevSlot = slot;</span>
+<span class="fc" id="L111">            prevVal = val;</span>
+<span class="fc" id="L112">        }</span>
+<span class="fc" id="L113">        return out;</span>
+    }
+
+    /**
+     * Перетворює точки на щільний масив сітки [from, to) з NaN для пропусків.
+     *
+     * @param rows точки
+     * @param from початок (вирівнюється вниз)
+     * @param to   кінець
+     * @return масив значень
+     */
+    public double[] toArray(List&lt;SignalPointRow&gt; rows, Instant from, Instant to) {
+<span class="fc" id="L125">        long g = grid.getSeconds();</span>
+<span class="fc" id="L126">        long start = floor(from, grid).getEpochSecond();</span>
+<span class="fc" id="L127">        int n = (int) Math.max(0, (to.getEpochSecond() - start + g - 1) / g);</span>
+<span class="fc" id="L128">        double[] v = new double[n];</span>
+<span class="fc" id="L129">        Arrays.fill(v, Double.NaN);</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        for (SignalPointRow r : rows) {</span>
+<span class="fc" id="L131">            long idx = (r.ts().getEpochSecond() - start) / g;</span>
+<span class="pc bpc" id="L132" title="2 of 4 branches missed.">            if (idx &gt;= 0 &amp;&amp; idx &lt; n) {</span>
+<span class="fc" id="L133">                v[(int) idx] = r.value();</span>
+            }
+<span class="fc" id="L135">        }</span>
+<span class="fc" id="L136">        return v;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

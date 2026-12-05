@@ -16,7 +16,8 @@ import java.util.Set;
  *   <li>Precision = |{p : ∃g, match(p,g)}| / |P|;</li>
  *   <li>Recall = |{g : ∃p, match(p,g)}| / |G|;</li>
  *   <li>F1 = 2PR / (P + R);</li>
- *   <li>затримка = start(p) − start(g) для найранішого p, зіставленого з g (медіана, хв);</li>
+ *   <li>затримка = max(start(p) − start(g), −tolerance) для найранішого p, зіставленого з g (медіана, хв).
+ *       Обмеження знизу: тривала деградація, що почалася задовго до g, не є «раннім виявленням» g;</li>
  *   <li>IoU = |p ∩ g| / |p ∪ g| для найкращої пари (середнє);</li>
  *   <li>хибні тривоги на тиждень = (|P| − TP) / тижні періоду.</li>
  * </ul>
@@ -69,7 +70,8 @@ public final class EventMetrics {
             }
             detected++;
             Instant first = m.stream().map(Interval::start).min(Instant::compareTo).orElseThrow();
-            delays.add((double) Duration.between(y.start(), first).toMinutes());
+            double delay = Duration.between(y.start(), first).toMinutes();
+            delays.add(Math.max(delay, -tolerance.toMinutes()));
             ious.add(m.stream().mapToDouble(x -> IntervalMath.iou(x.start(), x.end(), y.start(), y.end())).max().orElse(0));
         }
         int n = p.size() - ignored;

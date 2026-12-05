@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProbeStatusEvent.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">ProbeStatusEvent.java</span></div><h1>ProbeStatusEvent.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * Зміна стану зонда: подія підключення/відключення з вбудованого вимірювання 7000
+ * або періодичний знімок статусу з {@code /probes/}.
+ */
+@Entity
+@Table(name = &quot;probe_status_event&quot;)
+public class ProbeStatusEvent {
+
+    /** Походження запису. */
+    public static final String ORIGIN_CONNECTION_LOG = &quot;MSM7000&quot;;
+    /** Знімок статусу, зроблений системою. */
+    public static final String ORIGIN_SNAPSHOT = &quot;SNAPSHOT&quot;;
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = &quot;probe_id&quot;, nullable = false)
+    private Long probeId;
+
+    @Column(nullable = false)
+    private Instant ts;
+
+    @Column(nullable = false)
+    private boolean connected;
+
+    @Column(nullable = false, length = 16)
+    private String origin;
+
+<span class="fc" id="L41">    protected ProbeStatusEvent() {</span>
+<span class="fc" id="L42">    }</span>
+
+<span class="fc" id="L44">    public ProbeStatusEvent(Long probeId, Instant ts, boolean connected, String origin) {</span>
+<span class="fc" id="L45">        this.probeId = probeId;</span>
+<span class="fc" id="L46">        this.ts = ts;</span>
+<span class="fc" id="L47">        this.connected = connected;</span>
+<span class="fc" id="L48">        this.origin = origin;</span>
+<span class="fc" id="L49">    }</span>
+
+<span class="nc" id="L51">    public Long getId() { return id; }</span>
+<span class="fc" id="L52">    public Long getProbeId() { return probeId; }</span>
+<span class="fc" id="L53">    public Instant getTs() { return ts; }</span>
+<span class="fc" id="L54">    public boolean isConnected() { return connected; }</span>
+<span class="nc" id="L55">    public String getOrigin() { return origin; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

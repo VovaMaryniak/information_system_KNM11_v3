@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SignalStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.repository</a> &gt; <span class="el_source">SignalStore.java</span></div><h1>SignalStore.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.repository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import ua.knm.netpulse.domain.Source;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Сховище часових рядів (таблиця {@code signal_point}) на JDBC з пакетним upsert:
+ * повторне завантаження того самого слоту оновлює значення, а не створює дублікат.
+ */
+@Repository
+public class SignalStore {
+
+<span class="fc" id="L27">    private static final Logger log = LoggerFactory.getLogger(SignalStore.class);</span>
+    private static final int BATCH = 2000;
+
+    private final JdbcTemplate jdbc;
+    private final boolean postgres;
+
+<span class="fc" id="L33">    public SignalStore(JdbcTemplate jdbc, DataSource dataSource) {</span>
+<span class="fc" id="L34">        this.jdbc = jdbc;</span>
+<span class="fc" id="L35">        this.postgres = detectPostgres(dataSource);</span>
+<span class="fc" id="L36">    }</span>
+
+    private static boolean detectPostgres(DataSource ds) {
+<span class="fc" id="L39">        try (Connection c = ds.getConnection()) {</span>
+<span class="fc" id="L40">            return c.getMetaData().getDatabaseProductName().toLowerCase().contains(&quot;postgres&quot;);</span>
+<span class="nc" id="L41">        } catch (SQLException e) {</span>
+<span class="nc" id="L42">            throw new IllegalStateException(&quot;Cannot detect database type&quot;, e);</span>
+        }
+    }
+
+    private static OffsetDateTime odt(Instant i) {
+<span class="fc" id="L47">        return OffsetDateTime.ofInstant(i, ZoneOffset.UTC);</span>
+    }
+
+    /**
+     * Пакетний upsert точок.
+     *
+     * @param rows точки
+     * @return кількість оброблених точок
+     */
+    public int upsert(List&lt;SignalPointRow&gt; rows) {
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        if (rows.isEmpty()) {</span>
+<span class="fc" id="L58">            return 0;</span>
+        }
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        String sql = postgres</span>
+<span class="nc" id="L61">                ? &quot;INSERT INTO signal_point (entity_key, signal, ts, source, val, filled) VALUES (?,?,?,?,?,?) &quot;</span>
+                + &quot;ON CONFLICT (entity_key, signal, ts) DO UPDATE SET val = EXCLUDED.val, filled = EXCLUDED.filled, source = EXCLUDED.source&quot;
+<span class="fc" id="L63">                : &quot;MERGE INTO signal_point (entity_key, signal, ts, source, val, filled) KEY (entity_key, signal, ts) VALUES (?,?,?,?,?,?)&quot;;</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        for (int i = 0; i &lt; rows.size(); i += BATCH) {</span>
+<span class="fc" id="L65">            List&lt;SignalPointRow&gt; chunk = rows.subList(i, Math.min(rows.size(), i + BATCH));</span>
+<span class="fc" id="L66">            jdbc.batchUpdate(sql, chunk, chunk.size(), (ps, r) -&gt; {</span>
+<span class="fc" id="L67">                ps.setString(1, r.entityKey());</span>
+<span class="fc" id="L68">                ps.setString(2, r.signal());</span>
+<span class="fc" id="L69">                ps.setObject(3, odt(r.ts()));</span>
+<span class="fc" id="L70">                ps.setString(4, r.source().name());</span>
+<span class="fc" id="L71">                ps.setDouble(5, r.value());</span>
+<span class="fc" id="L72">                ps.setBoolean(6, r.filled());</span>
+<span class="fc" id="L73">            });</span>
+        }
+<span class="fc" id="L75">        log.debug(&quot;Upserted {} signal points&quot;, rows.size());</span>
+<span class="fc" id="L76">        return rows.size();</span>
+    }
+
+    /**
+     * Завантажує ряд одного сигналу сутності.
+     *
+     * @return точки, впорядковані за часом
+     */
+    public List&lt;SignalPointRow&gt; load(String entityKey, String signal, Instant from, Instant to) {
+<span class="fc" id="L85">        return jdbc.query(&quot;SELECT entity_key, signal, ts, source, val, filled FROM signal_point &quot;</span>
+                        + &quot;WHERE entity_key = ? AND signal = ? AND ts &gt;= ? AND ts &lt; ? ORDER BY ts&quot;,
+<span class="fc" id="L87">                (rs, n) -&gt; new SignalPointRow(rs.getString(1), rs.getString(2),</span>
+<span class="fc" id="L88">                        rs.getObject(3, OffsetDateTime.class).toInstant(), Source.valueOf(rs.getString(4)),</span>
+<span class="fc" id="L89">                        rs.getDouble(5), rs.getBoolean(6)),</span>
+<span class="fc" id="L90">                entityKey, signal, odt(from), odt(to));</span>
+    }
+
+    /**
+     * Завантажує всі точки у вікні, згруповані за (сутність, сигнал).
+     *
+     * @return карта «entity|signal» → точки
+     */
+    public Map&lt;String, List&lt;SignalPointRow&gt;&gt; loadAll(Instant from, Instant to) {
+<span class="fc" id="L99">        Map&lt;String, List&lt;SignalPointRow&gt;&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L100">        jdbc.query(&quot;SELECT entity_key, signal, ts, source, val, filled FROM signal_point &quot;</span>
+                        + &quot;WHERE ts &gt;= ? AND ts &lt; ? ORDER BY entity_key, signal, ts&quot;,
+                rs -&gt; {
+<span class="fc" id="L103">                    SignalPointRow r = new SignalPointRow(rs.getString(1), rs.getString(2),</span>
+<span class="fc" id="L104">                            rs.getObject(3, OffsetDateTime.class).toInstant(), Source.valueOf(rs.getString(4)),</span>
+<span class="fc" id="L105">                            rs.getDouble(5), rs.getBoolean(6));</span>
+<span class="fc" id="L106">                    out.computeIfAbsent(r.entityKey() + &quot;|&quot; + r.signal(), k -&gt; new ArrayList&lt;&gt;()).add(r);</span>
+<span class="fc" id="L107">                },</span>
+<span class="fc" id="L108">                odt(from), odt(to));</span>
+<span class="fc" id="L109">        return out;</span>
+    }
+
+    /**
+     * Значення всіх сигналів у заданому слоті (для «програвача» історії і поточного стану).
+     *
+     * @param ts слот
+     * @return список точок
+     */
+    public List&lt;SignalPointRow&gt; loadSlot(Instant ts) {
+<span class="fc" id="L119">        return jdbc.query(&quot;SELECT entity_key, signal, ts, source, val, filled FROM signal_point WHERE ts = ?&quot;,</span>
+<span class="fc" id="L120">                (rs, n) -&gt; new SignalPointRow(rs.getString(1), rs.getString(2),</span>
+<span class="fc" id="L121">                        rs.getObject(3, OffsetDateTime.class).toInstant(), Source.valueOf(rs.getString(4)),</span>
+<span class="fc" id="L122">                        rs.getDouble(5), rs.getBoolean(6)),</span>
+<span class="fc" id="L123">                odt(ts));</span>
+    }
+
+    /**
+     * Точки в довільному наборі слотів (для швидкого обчислення сезонного базового рівня).
+     *
+     * @param slots слоти
+     * @return точки
+     */
+    public List&lt;SignalPointRow&gt; loadSlots(java.util.Collection&lt;Instant&gt; slots) {
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (slots.isEmpty()) {</span>
+<span class="fc" id="L134">            return List.of();</span>
+        }
+<span class="fc" id="L136">        String in = String.join(&quot;,&quot;, java.util.Collections.nCopies(slots.size(), &quot;?&quot;));</span>
+<span class="fc" id="L137">        Object[] args = slots.stream().map(SignalStore::odt).toArray();</span>
+<span class="fc" id="L138">        return jdbc.query(&quot;SELECT entity_key, signal, ts, source, val, filled FROM signal_point WHERE ts IN (&quot; + in + &quot;)&quot;,</span>
+<span class="fc" id="L139">                (rs, n) -&gt; new SignalPointRow(rs.getString(1), rs.getString(2),</span>
+<span class="fc" id="L140">                        rs.getObject(3, OffsetDateTime.class).toInstant(), Source.valueOf(rs.getString(4)),</span>
+<span class="fc" id="L141">                        rs.getDouble(5), rs.getBoolean(6)), args);</span>
+    }
+
+    /** @return час останньої точки або null */
+    public Instant latestTs() {
+<span class="fc" id="L146">        OffsetDateTime t = jdbc.queryForObject(&quot;SELECT MAX(ts) FROM signal_point&quot;, OffsetDateTime.class);</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">        return t == null ? null : t.toInstant();</span>
+    }
+
+    /** @return час останньої точки сигналу або null */
+    public Instant latestTs(String signal) {
+<span class="fc" id="L152">        OffsetDateTime t = jdbc.queryForObject(&quot;SELECT MAX(ts) FROM signal_point WHERE signal = ?&quot;, OffsetDateTime.class, signal);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        return t == null ? null : t.toInstant();</span>
+    }
+
+    /** @return загальна кількість точок */
+    public long count() {
+<span class="fc" id="L158">        Long c = jdbc.queryForObject(&quot;SELECT COUNT(*) FROM signal_point&quot;, Long.class);</span>
+<span class="pc bpc" id="L159" title="1 of 2 branches missed.">        return c == null ? 0 : c;</span>
+    }
+
+    /**
+     * Перелік наявних рядів (сутність, сигнал) у вікні.
+     *
+     * @return пари [entityKey, signal]
+     */
+    public List&lt;String[]&gt; listSeries(Instant from, Instant to) {
+<span class="fc" id="L168">        return jdbc.query(&quot;SELECT DISTINCT entity_key, signal FROM signal_point WHERE ts &gt;= ? AND ts &lt; ?&quot;,</span>
+<span class="fc" id="L169">                (rs, n) -&gt; new String[]{rs.getString(1), rs.getString(2)}, odt(from), odt(to));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

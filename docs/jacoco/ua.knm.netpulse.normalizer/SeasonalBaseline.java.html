@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SeasonalBaseline.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">SeasonalBaseline.java</span></div><h1>SeasonalBaseline.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import java.util.Arrays;
+
+/**
+ * «Звичайний» рівень сигналу: медіана значень за попередні {@code days} днів у той самий
+ * час доби (±{@code halfWidth} слотів). Використовується для нормалізації
+ * ({@code v / baseline}) і як основа детекторів.
+ */
+public final class SeasonalBaseline {
+
+    private final int period;
+    private final int days;
+    private final int halfWidth;
+    private final int minSamples;
+
+    /**
+     * @param period    кількість слотів у добі (144 для 10 хв)
+     * @param days      кількість попередніх днів
+     * @param halfWidth півширина вікна навколо того самого часу доби
+     */
+<span class="fc" id="L22">    public SeasonalBaseline(int period, int days, int halfWidth) {</span>
+<span class="fc" id="L23">        this.period = period;</span>
+<span class="fc" id="L24">        this.days = days;</span>
+<span class="fc" id="L25">        this.halfWidth = halfWidth;</span>
+<span class="fc" id="L26">        this.minSamples = Math.max(3, days);</span>
+<span class="fc" id="L27">    }</span>
+
+    /** @return базовий рівень для стандартної сітки 10 хв, 7 днів, ±1 слот */
+    public static SeasonalBaseline standard() {
+<span class="fc" id="L31">        return new SeasonalBaseline(144, 7, 1);</span>
+    }
+
+    /** @return кількість слотів у сезонному періоді */
+    public int period() {
+<span class="fc" id="L36">        return period;</span>
+    }
+
+    /**
+     * Обчислює базовий рівень для кожної точки ряду.
+     *
+     * @param v ряд (NaN — пропуск)
+     * @return медіани (NaN, якщо історії замало)
+     */
+    public double[] median(double[] v) {
+<span class="fc" id="L46">        double[] out = new double[v.length];</span>
+<span class="fc" id="L47">        double[] buf = new double[days * (2 * halfWidth + 1)];</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        for (int i = 0; i &lt; v.length; i++) {</span>
+<span class="fc" id="L49">            int n = collect(v, i, buf);</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">            out[i] = n &gt;= minSamples ? Stats.median(buf, n) : Double.NaN;</span>
+        }
+<span class="fc" id="L52">        return out;</span>
+    }
+
+    /**
+     * Робастний розкид: MAD значень того самого часу доби за попередні дні.
+     *
+     * @param v ряд
+     * @return MAD (NaN, якщо історії замало)
+     */
+    public double[] mad(double[] v) {
+<span class="fc" id="L62">        double[] out = new double[v.length];</span>
+<span class="fc" id="L63">        double[] buf = new double[days * (2 * halfWidth + 1)];</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        for (int i = 0; i &lt; v.length; i++) {</span>
+<span class="fc" id="L65">            int n = collect(v, i, buf);</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            if (n &lt; minSamples) {</span>
+<span class="fc" id="L67">                out[i] = Double.NaN;</span>
+<span class="fc" id="L68">                continue;</span>
+            }
+<span class="fc" id="L70">            double med = Stats.median(buf, n);</span>
+<span class="fc" id="L71">            double[] dev = new double[n];</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            for (int k = 0; k &lt; n; k++) {</span>
+<span class="fc" id="L73">                dev[k] = Math.abs(buf[k] - med);</span>
+            }
+<span class="fc" id="L75">            out[i] = Stats.median(dev, n);</span>
+        }
+<span class="fc" id="L77">        return out;</span>
+    }
+
+    private int collect(double[] v, int i, double[] buf) {
+<span class="fc" id="L81">        int n = 0;</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        for (int d = 1; d &lt;= days; d++) {</span>
+<span class="fc" id="L83">            int c = i - d * period;</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            for (int w = -halfWidth; w &lt;= halfWidth; w++) {</span>
+<span class="fc" id="L85">                int j = c + w;</span>
+<span class="pc bpc" id="L86" title="1 of 6 branches missed.">                if (j &gt;= 0 &amp;&amp; j &lt; v.length &amp;&amp; !Double.isNaN(v[j])) {</span>
+<span class="fc" id="L87">                    buf[n++] = v[j];</span>
+                }
+            }
+        }
+<span class="fc" id="L91">        return n;</span>
+    }
+
+    /**
+     * Нормалізує ряд відносно базового рівня.
+     *
+     * @param v        ряд
+     * @param baseline базовий рівень
+     * @return {@code v / baseline} (NaN, якщо базовий рівень невідомий або нульовий)
+     */
+    public static double[] normalize(double[] v, double[] baseline) {
+<span class="fc" id="L102">        double[] out = new double[v.length];</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        for (int i = 0; i &lt; v.length; i++) {</span>
+<span class="fc bfc" id="L104" title="All 6 branches covered.">            out[i] = Double.isNaN(v[i]) || Double.isNaN(baseline[i]) || baseline[i] == 0 ? Double.NaN : v[i] / baseline[i];</span>
+        }
+<span class="fc" id="L106">        return out;</span>
+    }
+
+    /** Допоміжна статистика без зайвих алокацій. */
+    public static final class Stats {
+        private Stats() {
+        }
+
+        /**
+         * Медіана перших n елементів (масив копіюється).
+         *
+         * @param a масив
+         * @param n кількість елементів
+         * @return медіана
+         */
+        public static double median(double[] a, int n) {
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if (n == 0) {</span>
+<span class="fc" id="L123">                return Double.NaN;</span>
+            }
+<span class="fc" id="L125">            double[] c = Arrays.copyOf(a, n);</span>
+<span class="fc" id="L126">            Arrays.sort(c);</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">            return n % 2 == 1 ? c[n / 2] : (c[n / 2 - 1] + c[n / 2]) / 2.0;</span>
+        }
+
+        /**
+         * Медіана без NaN.
+         *
+         * @param a масив
+         * @return медіана
+         */
+        public static double nanMedian(double[] a) {
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            double[] c = Arrays.stream(a).filter(x -&gt; !Double.isNaN(x)).toArray();</span>
+<span class="fc" id="L138">            return median(c, c.length);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

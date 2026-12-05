@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IngestService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">IngestService.java</span></div><h1>IngestService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.collector.dto.ProbeInfo;
+import ua.knm.netpulse.collector.dto.ProbeStatusChange;
+import ua.knm.netpulse.collector.dto.RawObservation;
+import ua.knm.netpulse.collector.dto.SourceEventDraft;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.domain.SourceEvent;
+import ua.knm.netpulse.repository.ProbeRepository;
+import ua.knm.netpulse.repository.ProbeStatusEventRepository;
+import ua.knm.netpulse.repository.SignalPointRow;
+import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.repository.SourceEventRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Нормалізація і збереження результатів колекторів: геопривʼязка зондів, вирівнювання
+ * рядів на сітку, агрегація зондів до сутностей і ідемпотентний запис (upsert),
+ * завдяки чому повторне завантаження не створює дублікатів.
+ */
+@Service
+public class IngestService {
+
+<span class="fc" id="L43">    private static final Logger log = LoggerFactory.getLogger(IngestService.class);</span>
+<span class="fc" id="L44">    private static final Duration PROBE_DEAD_AFTER = Duration.ofDays(7);</span>
+
+    private final NetPulseProperties props;
+    private final RegionDirectory regions;
+    private final ProviderDirectory providers;
+    private final ProbeRepository probeRepo;
+    private final ProbeStatusEventRepository statusRepo;
+    private final SourceEventRepository eventRepo;
+    private final SignalStore signals;
+    private final TimeSeriesAligner aligner;
+
+    public IngestService(NetPulseProperties props, RegionDirectory regions, ProviderDirectory providers,
+                         ProbeRepository probeRepo, ProbeStatusEventRepository statusRepo,
+<span class="fc" id="L57">                         SourceEventRepository eventRepo, SignalStore signals) {</span>
+<span class="fc" id="L58">        this.props = props;</span>
+<span class="fc" id="L59">        this.regions = regions;</span>
+<span class="fc" id="L60">        this.providers = providers;</span>
+<span class="fc" id="L61">        this.probeRepo = probeRepo;</span>
+<span class="fc" id="L62">        this.statusRepo = statusRepo;</span>
+<span class="fc" id="L63">        this.eventRepo = eventRepo;</span>
+<span class="fc" id="L64">        this.signals = signals;</span>
+<span class="fc" id="L65">        this.aligner = new TimeSeriesAligner(props.getGrid(), 2);</span>
+<span class="fc" id="L66">    }</span>
+
+    /** @return вирівнювач з налаштованою сіткою */
+    public TimeSeriesAligner aligner() {
+<span class="fc" id="L70">        return aligner;</span>
+    }
+
+    /**
+     * Зберігає пакет даних колектора.
+     *
+     * @param batch  результат колектора
+     * @param source джерело
+     * @param from   початок вікна
+     * @param to     кінець вікна
+     * @return кількість збережених записів
+     */
+    @Transactional
+    public int ingest(CollectedBatch batch, Source source, Instant from, Instant to) {
+<span class="fc" id="L84">        int records = 0;</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (!batch.probes().isEmpty()) {</span>
+<span class="fc" id="L86">            records += saveProbes(batch.probes());</span>
+        }
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        if (!batch.statusChanges().isEmpty()) {</span>
+<span class="fc" id="L89">            records += saveStatusChanges(batch.statusChanges());</span>
+        }
+<span class="fc" id="L91">        List&lt;RawObservation&gt; probeLevel = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L92">        Map&lt;String, List&lt;RawObservation&gt;&gt; series = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (RawObservation o : batch.observations()) {</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">            if (o.entityKey().startsWith(&quot;probe:&quot;)) {</span>
+<span class="fc" id="L95">                probeLevel.add(o);</span>
+            } else {
+<span class="fc" id="L97">                series.computeIfAbsent(o.entityKey() + &quot;|&quot; + o.signal(), k -&gt; new ArrayList&lt;&gt;()).add(o);</span>
+            }
+<span class="fc" id="L99">        }</span>
+<span class="fc" id="L100">        List&lt;SignalPointRow&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        for (List&lt;RawObservation&gt; s : series.values()) {</span>
+<span class="fc" id="L102">            SignalType type = SignalType.byKey(s.get(0).signal())</span>
+<span class="pc" id="L103">                    .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Unknown signal &quot; + s.get(0).signal()));</span>
+<span class="fc" id="L104">            rows.addAll(aligner.align(s, type, source));</span>
+<span class="fc" id="L105">        }</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        if (!probeLevel.isEmpty()) {</span>
+<span class="fc" id="L107">            Map&lt;Long, Probe&gt; probes = probeRepo.findAll().stream().collect(Collectors.toMap(Probe::getId, Function.identity()));</span>
+<span class="fc" id="L108">            rows.addAll(new ProbeAggregator(props.getGrid(), props.getCountry(), Set.copyOf(providers.asns()))</span>
+<span class="fc" id="L109">                    .aggregate(probeLevel, probes));</span>
+        }
+<span class="fc" id="L111">        records += signals.upsert(rows);</span>
+<span class="fc" id="L112">        records += saveNativeEvents(batch.events(), source);</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (!batch.statusChanges().isEmpty()) {</span>
+<span class="fc" id="L114">            records += rebuildAtlasAvailability(from, to);</span>
+        }
+<span class="fc" id="L116">        log.info(&quot;Ingested {} records from {} ({} observations, {} events)&quot;, records, batch.collector(),</span>
+<span class="fc" id="L117">                batch.observations().size(), batch.events().size());</span>
+<span class="fc" id="L118">        return records;</span>
+    }
+
+    private int saveProbes(List&lt;ProbeInfo&gt; infos) {
+<span class="fc" id="L122">        Instant now = Instant.now();</span>
+<span class="fc" id="L123">        List&lt;Probe&gt; toSave = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        for (ProbeInfo i : infos) {</span>
+<span class="fc" id="L125">            Probe p = probeRepo.findById(i.id()).orElseGet(() -&gt; new Probe(i.id()));</span>
+<span class="fc" id="L126">            p.setAsn(i.asn());</span>
+<span class="fc" id="L127">            p.setLat(i.lat());</span>
+<span class="fc" id="L128">            p.setLon(i.lon());</span>
+<span class="pc bpc" id="L129" title="2 of 4 branches missed.">            if (i.lat() != null &amp;&amp; i.lon() != null) {</span>
+<span class="fc" id="L130">                p.setRegionKey(regions.locate(i.lat(), i.lon()).orElse(null));</span>
+            }
+<span class="fc" id="L132">            p.setStatus(i.status());</span>
+<span class="fc" id="L133">            p.setStatusSince(i.statusSince());</span>
+<span class="fc" id="L134">            p.setLastConnected(i.lastConnected());</span>
+<span class="pc bpc" id="L135" title="1 of 2 branches missed.">            p.setDescription(i.description() == null ? null : i.description().substring(0, Math.min(250, i.description().length())));</span>
+<span class="fc" id="L136">            p.setAnchor(i.anchor());</span>
+<span class="fc" id="L137">            p.setUpdatedAt(now);</span>
+<span class="fc" id="L138">            toSave.add(p);</span>
+<span class="fc" id="L139">        }</span>
+<span class="fc" id="L140">        probeRepo.saveAll(toSave);</span>
+<span class="fc" id="L141">        return toSave.size();</span>
+    }
+
+    private int saveStatusChanges(List&lt;ProbeStatusChange&gt; changes) {
+<span class="fc" id="L145">        Set&lt;String&gt; seen = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L146">        List&lt;ProbeStatusEvent&gt; fresh = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        for (ProbeStatusChange c : changes) {</span>
+<span class="fc" id="L148">            String k = c.probeId() + &quot;|&quot; + c.ts() + &quot;|&quot; + c.origin();</span>
+<span class="pc bpc" id="L149" title="2 of 4 branches missed.">            if (!seen.add(k) || statusRepo.existsByProbeIdAndTsAndOrigin(c.probeId(), c.ts(), c.origin())) {</span>
+<span class="nc" id="L150">                continue;</span>
+            }
+<span class="fc" id="L152">            fresh.add(new ProbeStatusEvent(c.probeId(), c.ts(), c.connected(), c.origin()));</span>
+<span class="fc" id="L153">        }</span>
+<span class="fc" id="L154">        statusRepo.saveAll(fresh);</span>
+<span class="fc" id="L155">        return fresh.size();</span>
+    }
+
+    private int saveNativeEvents(List&lt;SourceEventDraft&gt; drafts, Source source) {
+<span class="fc" id="L159">        int n = 0;</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        for (SourceEventDraft d : drafts) {</span>
+<span class="fc" id="L161">            var existing = eventRepo.findBySourceAndEntityKeyAndSignalAndDetectorAndStart(source, d.entityKey(), d.signal(),</span>
+<span class="fc" id="L162">                    d.detector(), d.start());</span>
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">            if (existing.isPresent()) {</span>
+<span class="nc" id="L164">                continue;</span>
+            }
+<span class="fc" id="L166">            SourceEvent e = new SourceEvent(source, d.entityKey(), d.signal(), d.detector(), d.start(), d.end(),</span>
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">                    Math.max(0, Math.min(1, d.score() &lt;= 1 ? d.score() : 1)));</span>
+<span class="fc" id="L168">            e.setScore(d.score());</span>
+<span class="fc" id="L169">            eventRepo.save(e);</span>
+<span class="fc" id="L170">            n++;</span>
+<span class="fc" id="L171">        }</span>
+<span class="fc" id="L172">        return n;</span>
+    }
+
+    /**
+     * Перебудовує сигнал «частка онлайн-зондів» за вікно з усієї відомої історії подій.
+     *
+     * @return кількість записаних точок
+     */
+    @Transactional
+    public int rebuildAtlasAvailability(Instant from, Instant to) {
+<span class="fc" id="L182">        List&lt;Probe&gt; probes = probeRepo.findAll();</span>
+<span class="fc" id="L183">        List&lt;ProbeStatusEvent&gt; events = statusRepo.findByTsBetweenOrderByTs(Instant.EPOCH, to);</span>
+<span class="fc" id="L184">        AtlasAvailabilityBuilder b = new AtlasAvailabilityBuilder(props.getGrid(), PROBE_DEAD_AFTER, props.getCountry(),</span>
+<span class="fc" id="L185">                providers.asns());</span>
+<span class="fc" id="L186">        Instant now = TimeSeriesAligner.floor(Instant.now(), props.getGrid());</span>
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">        Instant end = to.isAfter(now) ? now : to;</span>
+<span class="fc" id="L188">        return signals.upsert(b.build(probes, events, from, end));</span>
+    }
+
+    /**
+     * Зонди, що були офлайн у інтервалі, для сутності (область/ASN/країна).
+     *
+     * @param entityKey ключ сутності
+     * @return ідентифікатори зондів
+     */
+    @Transactional(readOnly = true)
+    public Set&lt;Long&gt; offlineProbes(String entityKey, Instant from, Instant to) {
+<span class="fc" id="L199">        Set&lt;Long&gt; ids = probeRepo.findAll().stream().filter(p -&gt; belongs(p, entityKey)).map(Probe::getId)</span>
+<span class="fc" id="L200">                .collect(Collectors.toSet());</span>
+<span class="pc bpc" id="L201" title="1 of 2 branches missed.">        if (ids.isEmpty()) {</span>
+<span class="nc" id="L202">            return Set.of();</span>
+        }
+<span class="fc" id="L204">        List&lt;ProbeStatusEvent&gt; evs = statusRepo.findByTsBetweenOrderByTs(Instant.EPOCH, to).stream()</span>
+<span class="fc" id="L205">                .filter(e -&gt; ids.contains(e.getProbeId())).toList();</span>
+<span class="fc" id="L206">        return new AtlasAvailabilityBuilder(props.getGrid(), PROBE_DEAD_AFTER, props.getCountry(), providers.asns())</span>
+<span class="fc" id="L207">                .offlineDuring(evs, from, to);</span>
+    }
+
+    /**
+     * Стан зондів у момент часу, відновлений з історії підключень.
+     *
+     * @param at момент
+     * @return id зонда → онлайн (null — стан невідомий або зонд покинутий)
+     */
+    @Transactional(readOnly = true)
+    public Map&lt;Long, Boolean&gt; probeStatesAt(Instant at) {
+<span class="fc" id="L218">        Map&lt;Long, List&lt;ProbeStatusEvent&gt;&gt; byProbe = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        for (ProbeStatusEvent e : statusRepo.findByTsBetweenOrderByTs(Instant.EPOCH, at.plus(Duration.ofDays(30)))) {</span>
+<span class="fc" id="L220">            byProbe.computeIfAbsent(e.getProbeId(), k -&gt; new ArrayList&lt;&gt;()).add(e);</span>
+<span class="fc" id="L221">        }</span>
+<span class="fc" id="L222">        AtlasAvailabilityBuilder b = new AtlasAvailabilityBuilder(props.getGrid(), PROBE_DEAD_AFTER, props.getCountry(), providers.asns());</span>
+<span class="fc" id="L223">        Map&lt;Long, Boolean&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L224">        long t = at.getEpochSecond();</span>
+<span class="fc" id="L225">        byProbe.forEach((id, evs) -&gt; {</span>
+<span class="fc" id="L226">            double f = b.connectedFraction(b.segments(evs, Math.max(t, Instant.now().getEpochSecond())), t - props.getGrid().getSeconds(), t);</span>
+<span class="pc bpc" id="L227" title="1 of 4 branches missed.">            out.put(id, Double.isNaN(f) ? null : f &gt;= 0.5);</span>
+<span class="fc" id="L228">        });</span>
+<span class="fc" id="L229">        return out;</span>
+    }
+
+    /**
+     * Чи належить зонд сутності.
+     *
+     * @return true, якщо зонд у країні/області/ASN
+     */
+    public boolean belongs(Probe p, String entityKey) {
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (entityKey.equals(props.getCountry())) {</span>
+<span class="fc" id="L239">            return true;</span>
+        }
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (entityKey.startsWith(&quot;AS&quot;)) {</span>
+<span class="pc bpc" id="L242" title="1 of 4 branches missed.">            return p.getAsn() != null &amp;&amp; entityKey.equals(ProviderDirectory.key(p.getAsn()));</span>
+        }
+<span class="fc" id="L244">        return entityKey.equals(p.getRegionKey());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OutageController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web</a> &gt; <span class="el_source">OutageController.java</span></div><h1>OutageController.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ua.knm.netpulse.analytics.ExportService;
+import ua.knm.netpulse.analytics.NetworkViewService;
+import ua.knm.netpulse.analytics.OutageAnalyticsService;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.web.dto.Dtos;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Узгоджені події відключення та їх експорт.
+ */
+@RestController
+@RequestMapping(&quot;/api&quot;)
+@Tag(name = &quot;Outages&quot;, description = &quot;Узгоджені події відключення&quot;)
+public class OutageController {
+
+    private final OutageAnalyticsService analytics;
+    private final NetworkViewService view;
+    private final ExportService export;
+    private final EntityRegistry registry;
+    private final MethodSelector methods;
+
+    public OutageController(OutageAnalyticsService analytics, NetworkViewService view, ExportService export,
+<span class="fc" id="L40">                            EntityRegistry registry, MethodSelector methods) {</span>
+<span class="fc" id="L41">        this.analytics = analytics;</span>
+<span class="fc" id="L42">        this.view = view;</span>
+<span class="fc" id="L43">        this.export = export;</span>
+<span class="fc" id="L44">        this.registry = registry;</span>
+<span class="fc" id="L45">        this.methods = methods;</span>
+<span class="fc" id="L46">    }</span>
+
+    /**
+     * Пошук подій за фільтрами.
+     *
+     * @return події
+     */
+    List&lt;OutageEvent&gt; find(String from, String to, String region, Integer asn, Double minConfidence, String detector, String fusion) {
+<span class="fc" id="L54">        Instant t = TimeParams.parse(to, Instant.now());</span>
+<span class="fc" id="L55">        Instant f = TimeParams.parse(from, t.minus(Duration.ofDays(30)));</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        double mc = minConfidence == null ? 0 : minConfidence;</span>
+<span class="pc bpc" id="L57" title="1 of 4 branches missed.">        if (mc &lt; 0 || mc &gt; 1) {</span>
+<span class="fc" id="L58">            throw new IllegalArgumentException(&quot;minConfidence must be in [0, 1]&quot;);</span>
+        }
+<span class="fc" id="L60">        return analytics.events(methods.detector(detector), methods.fusion(fusion), f, t, mc).stream()</span>
+<span class="pc bpc" id="L61" title="1 of 6 branches missed.">                .filter(o -&gt; region == null || region.isBlank() || region.equalsIgnoreCase(o.getEntityKey()))</span>
+<span class="fc bfc" id="L62" title="All 4 branches covered.">                .filter(o -&gt; asn == null || (&quot;AS&quot; + asn).equals(o.getEntityKey()))</span>
+<span class="fc" id="L63">                .toList();</span>
+    }
+
+    @GetMapping(&quot;/outages&quot;)
+    @Operation(summary = &quot;Події відключення з фільтрами (період, область, ASN, мінімальна достовірність, метод)&quot;)
+    public List&lt;Dtos.OutageDto&gt; outages(@RequestParam(required = false) String from,
+                                        @RequestParam(required = false) String to,
+                                        @RequestParam(required = false) String region,
+                                        @RequestParam(required = false) Integer asn,
+                                        @RequestParam(required = false) Double minConfidence,
+                                        @RequestParam(required = false) String detector,
+                                        @RequestParam(required = false) String fusion) {
+<span class="fc" id="L75">        return find(from, to, region, asn, minConfidence, detector, fusion).stream()</span>
+<span class="fc" id="L76">                .map(o -&gt; Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()))).toList();</span>
+    }
+
+    @GetMapping(&quot;/outages/{id}&quot;)
+    @Operation(summary = &quot;Деталі події: внески джерел, хто виявив першим, відключені зонди, сигнали&quot;)
+    public Dtos.OutageDetailDto outage(@PathVariable long id) {
+<span class="fc" id="L82">        return view.outage(id);</span>
+    }
+
+    @GetMapping(value = &quot;/export.csv&quot;, produces = &quot;text/csv&quot;)
+    @Operation(summary = &quot;Експорт подій у CSV&quot;)
+    public ResponseEntity&lt;byte[]&gt; csv(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                      @RequestParam(required = false) String region, @RequestParam(required = false) Integer asn,
+                                      @RequestParam(required = false) Double minConfidence,
+                                      @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L91">        byte[] body = export.toCsv(find(from, to, region, asn, minConfidence, detector, fusion)).getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L92">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.csv&quot;)</span>
+<span class="fc" id="L93">                .contentType(new MediaType(&quot;text&quot;, &quot;csv&quot;, StandardCharsets.UTF_8)).body(body);</span>
+    }
+
+    @GetMapping(value = &quot;/export.geojson&quot;, produces = &quot;application/geo+json&quot;)
+    @Operation(summary = &quot;Експорт подій у GeoJSON&quot;)
+    public ResponseEntity&lt;String&gt; geojson(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
+                                          @RequestParam(required = false) String region, @RequestParam(required = false) Integer asn,
+                                          @RequestParam(required = false) Double minConfidence,
+                                          @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
+<span class="fc" id="L102">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.geojson&quot;)</span>
+<span class="fc" id="L103">                .contentType(MediaType.parseMediaType(&quot;application/geo+json&quot;))</span>
+<span class="fc" id="L104">                .body(export.toGeoJson(find(from, to, region, asn, minConfidence, detector, fusion)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EventMetrics.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.experiments</a> &gt; <span class="el_source">EventMetrics.java</span></div><h1>EventMetrics.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.experiments;
+
+import ua.knm.netpulse.fusion.IntervalMath;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Оцінювання на рівні подій. Передбачена подія p зіставляється з еталонною g, якщо вони
+ * стосуються однієї сутності, а інтервали перетинаються з допуском ±tolerance.
+ * &lt;ul&gt;
+ *   &lt;li&gt;Precision = |{p : ∃g, match(p,g)}| / |P|;&lt;/li&gt;
+ *   &lt;li&gt;Recall = |{g : ∃p, match(p,g)}| / |G|;&lt;/li&gt;
+ *   &lt;li&gt;F1 = 2PR / (P + R);&lt;/li&gt;
+ *   &lt;li&gt;затримка = max(start(p) − start(g), −tolerance) для найранішого p, зіставленого з g (медіана, хв).
+ *       Обмеження знизу: тривала деградація, що почалася задовго до g, не є «раннім виявленням» g;&lt;/li&gt;
+ *   &lt;li&gt;IoU = |p ∩ g| / |p ∪ g| для найкращої пари (середнє);&lt;/li&gt;
+ *   &lt;li&gt;хибні тривоги на тиждень = (|P| − TP) / тижні періоду.&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public final class EventMetrics {
+
+    private final Duration tolerance;
+
+<span class="fc" id="L29">    public EventMetrics(Duration tolerance) {</span>
+<span class="fc" id="L30">        this.tolerance = tolerance;</span>
+<span class="fc" id="L31">    }</span>
+
+    /**
+     * @param predicted передбачені події
+     * @param truth     еталон
+     * @param from      початок періоду оцінювання
+     * @param to        кінець періоду
+     * @return метрики
+     */
+    public MetricsResult evaluate(Collection&lt;Interval&gt; predicted, Collection&lt;Interval&gt; truth, Instant from, Instant to) {
+<span class="fc" id="L41">        return evaluate(predicted, truth, from, to, Set.of());</span>
+    }
+
+    /**
+     * Варіант, у якому передбачення з множини {@code ignore} (наприклад, реальні події
+     * в синтетичному тесті) не вважаються ні TP, ні хибними тривогами.
+     *
+     * @return метрики
+     */
+    public MetricsResult evaluate(Collection&lt;Interval&gt; predicted, Collection&lt;Interval&gt; truth, Instant from, Instant to,
+                                  Collection&lt;Interval&gt; ignore) {
+<span class="fc" id="L52">        List&lt;Interval&gt; p = predicted.stream().filter(x -&gt; inPeriod(x, from, to)).toList();</span>
+<span class="fc" id="L53">        List&lt;Interval&gt; g = truth.stream().filter(x -&gt; inPeriod(x, from, to)).toList();</span>
+<span class="fc" id="L54">        int tp = 0;</span>
+<span class="fc" id="L55">        int ignored = 0;</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        for (Interval x : p) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">            if (g.stream().anyMatch(y -&gt; match(x, y))) {</span>
+<span class="fc" id="L58">                tp++;</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">            } else if (ignore.stream().anyMatch(y -&gt; match(x, y))) {</span>
+<span class="fc" id="L60">                ignored++;</span>
+            }
+<span class="fc" id="L62">        }</span>
+<span class="fc" id="L63">        int detected = 0;</span>
+<span class="fc" id="L64">        List&lt;Double&gt; delays = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L65">        List&lt;Double&gt; ious = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        for (Interval y : g) {</span>
+<span class="fc" id="L67">            List&lt;Interval&gt; m = p.stream().filter(x -&gt; match(x, y)).toList();</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">            if (m.isEmpty()) {</span>
+<span class="fc" id="L69">                continue;</span>
+            }
+<span class="fc" id="L71">            detected++;</span>
+<span class="fc" id="L72">            Instant first = m.stream().map(Interval::start).min(Instant::compareTo).orElseThrow();</span>
+<span class="fc" id="L73">            double delay = Duration.between(y.start(), first).toMinutes();</span>
+<span class="fc" id="L74">            delays.add(Math.max(delay, -tolerance.toMinutes()));</span>
+<span class="fc" id="L75">            ious.add(m.stream().mapToDouble(x -&gt; IntervalMath.iou(x.start(), x.end(), y.start(), y.end())).max().orElse(0));</span>
+<span class="fc" id="L76">        }</span>
+<span class="fc" id="L77">        int n = p.size() - ignored;</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        double precision = n == 0 ? 0 : (double) tp / n;</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        double recall = g.isEmpty() ? 0 : (double) detected / g.size();</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        double f1 = precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall);</span>
+<span class="fc" id="L81">        double weeks = Math.max(1e-9, Duration.between(from, to).toHours() / (24.0 * 7));</span>
+<span class="fc" id="L82">        return new MetricsResult(n, g.size(), tp, detected, precision, recall, f1, median(delays),</span>
+<span class="fc" id="L83">                ious.stream().mapToDouble(Double::doubleValue).average().orElse(0), (n - tp) / weeks);</span>
+    }
+
+    /** @return true, якщо p і g стосуються однієї сутності й перетинаються з допуском */
+    public boolean match(Interval p, Interval g) {
+<span class="fc bfc" id="L88" title="All 4 branches covered.">        return p.entity().equals(g.entity()) &amp;&amp; IntervalMath.overlaps(p.start(), p.end(), g.start(), g.end(), tolerance);</span>
+    }
+
+    private static boolean inPeriod(Interval x, Instant from, Instant to) {
+<span class="pc bpc" id="L92" title="1 of 4 branches missed.">        return !x.start().isBefore(from) &amp;&amp; x.start().isBefore(to);</span>
+    }
+
+    static double median(List&lt;Double&gt; v) {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (v.isEmpty()) {</span>
+<span class="fc" id="L97">            return Double.NaN;</span>
+        }
+<span class="fc" id="L99">        List&lt;Double&gt; s = new ArrayList&lt;&gt;(v);</span>
+<span class="fc" id="L100">        s.sort(Double::compareTo);</span>
+<span class="fc" id="L101">        int n = s.size();</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        return n % 2 == 1 ? s.get(n / 2) : (s.get(n / 2 - 1) + s.get(n / 2)) / 2;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

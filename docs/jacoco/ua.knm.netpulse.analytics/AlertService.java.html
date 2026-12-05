@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AlertService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">AlertService.java</span></div><h1>AlertService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.Alert;
+import ua.knm.netpulse.domain.EntityType;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.repository.AlertRepository;
+import ua.knm.netpulse.repository.OutageEventRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Формує сповіщення: падіння сигналу області, країни чи великого провайдера більше ніж
+ * на {@code minDepth} (30%) з достовірністю ≥ {@code minConfidence} (0.6). Оцінюються
+ * події основної комбінації методів (налаштування {@code netpulse.detection.default-*}).
+ */
+@Service
+public class AlertService {
+
+<span class="fc" id="L29">    private static final Logger log = LoggerFactory.getLogger(AlertService.class);</span>
+
+    private final OutageEventRepository outages;
+    private final AlertRepository alerts;
+    private final EntityRegistry registry;
+    private final NetPulseProperties props;
+
+<span class="fc" id="L36">    public AlertService(OutageEventRepository outages, AlertRepository alerts, EntityRegistry registry, NetPulseProperties props) {</span>
+<span class="fc" id="L37">        this.outages = outages;</span>
+<span class="fc" id="L38">        this.alerts = alerts;</span>
+<span class="fc" id="L39">        this.registry = registry;</span>
+<span class="fc" id="L40">        this.props = props;</span>
+<span class="fc" id="L41">    }</span>
+
+    /**
+     * Перевіряє події, що закінчуються після {@code from}.
+     *
+     * @param from початок вікна
+     * @return кількість нових сповіщень
+     */
+    @Transactional
+    public int evaluate(Instant from) {
+<span class="fc" id="L51">        var d = props.getDetection();</span>
+<span class="fc" id="L52">        var a = props.getAlerts();</span>
+<span class="fc" id="L53">        List&lt;OutageEvent&gt; events = outages.search(d.getDefaultDetector(), d.getDefaultFusion(), from, Instant.now().plus(Duration.ofDays(1)),</span>
+<span class="fc" id="L54">                a.getMinConfidence());</span>
+<span class="fc" id="L55">        int created = 0;</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        for (OutageEvent o : events) {</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">            if (!qualifies(o)) {</span>
+<span class="nc" id="L58">                continue;</span>
+            }
+<span class="fc" id="L60">            var existing = alerts.findByEventKey(o.getEventKey());</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">            if (existing.isPresent()) {</span>
+<span class="fc" id="L62">                existing.get().update(o.getEnd(), o.getDepth(), o.getConfidence());</span>
+<span class="fc" id="L63">                continue;</span>
+            }
+<span class="fc" id="L65">            String name = registry.displayName(o.getEntityKey());</span>
+<span class="fc" id="L66">            String msg = String.format(Locale.ROOT, &quot;%s: падіння сигналу на %.0f%% (достовірність %.2f, джерел: %d, першим виявив %s)&quot;,</span>
+<span class="fc" id="L67">                    name, o.getDepth() * 100, o.getConfidence(), o.getSourceCount(), o.getFirstSource());</span>
+<span class="fc" id="L68">            alerts.save(new Alert(o.getEventKey(), o.getEntityKey(), Instant.now(), o.getStart(), o.getEnd(), o.getDepth(),</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">                    o.getConfidence(), o.getDepth() &gt;= 0.6 ? &quot;critical&quot; : &quot;warning&quot;, msg));</span>
+<span class="fc" id="L70">            created++;</span>
+<span class="fc" id="L71">        }</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (created &gt; 0) {</span>
+<span class="fc" id="L73">            log.info(&quot;Created {} alerts&quot;, created);</span>
+        }
+<span class="fc" id="L75">        return created;</span>
+    }
+
+    /**
+     * Чи відповідає подія умовам сповіщення.
+     *
+     * @param o подія
+     * @return true, якщо так
+     */
+    public boolean qualifies(OutageEvent o) {
+<span class="pc bpc" id="L85" title="2 of 4 branches missed.">        if (o.getDepth() &lt; props.getAlerts().getMinDepth() || o.getConfidence() &lt; props.getAlerts().getMinConfidence()) {</span>
+<span class="nc" id="L86">            return false;</span>
+        }
+<span class="fc" id="L88">        return registry.get(o.getEntityKey())</span>
+<span class="pc bpc" id="L89" title="1 of 4 branches missed.">                .map(e -&gt; e.getType() != EntityType.ASN || e.isMajor())</span>
+<span class="fc" id="L90">                .orElse(false);</span>
+    }
+
+    /**
+     * Активні сповіщення для банера: подія триває або закінчилась не раніше ніж {@code recent} тому.
+     *
+     * @param recent вікно актуальності
+     * @return сповіщення
+     */
+    @Transactional(readOnly = true)
+    public List&lt;Alert&gt; active(Duration recent) {
+<span class="fc" id="L101">        Instant since = Instant.now().minus(recent);</span>
+<span class="fc" id="L102">        return alerts.findTop100ByOrderByEventStartDesc().stream()</span>
+<span class="pc bpc" id="L103" title="2 of 4 branches missed.">                .filter(x -&gt; x.getEventEnd() == null || x.getEventEnd().isAfter(since))</span>
+<span class="fc" id="L104">                .toList();</span>
+    }
+
+    /** @return останні сповіщення */
+    @Transactional(readOnly = true)
+    public List&lt;Alert&gt; recent() {
+<span class="fc" id="L110">        return alerts.findTop100ByOrderByEventStartDesc();</span>
+    }
+
+    /** @return назва сутності сповіщення */
+    public String entityName(String key) {
+<span class="nc" id="L115">        return registry.get(key).map(MonitoredEntity::getNameUk).orElse(key);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

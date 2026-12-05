@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MonitoredEntity.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.domain</a> &gt; <span class="el_source">MonitoredEntity.java</span></div><h1>MonitoredEntity.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+/**
+ * Об'єкт моніторингу (країна, область або провайдер/ASN) з єдиним канонічним ключем.
+ * Ключі: {@code UA}, {@code UA-30} (ISO 3166-2:UA), {@code AS15895}.
+ */
+@Entity
+@Table(name = &quot;monitored_entity&quot;)
+public class MonitoredEntity {
+
+    @Id
+    @Column(name = &quot;entity_key&quot;, length = 32)
+    private String key;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;entity_type&quot;, nullable = false, length = 16)
+    private EntityType type;
+
+    @Column(name = &quot;name_uk&quot;, nullable = false)
+    private String nameUk;
+
+    @Column(name = &quot;name_en&quot;)
+    private String nameEn;
+
+    @Column(name = &quot;parent_key&quot;, length = 32)
+    private String parentKey;
+
+    @Column(name = &quot;ioda_code&quot;, length = 32)
+    private String iodaCode;
+
+    @Column(name = &quot;lat&quot;)
+    private Double lat;
+
+    @Column(name = &quot;lon&quot;)
+    private Double lon;
+
+    @Column(name = &quot;major&quot;)
+    private boolean major;
+
+<span class="fc" id="L47">    protected MonitoredEntity() {</span>
+<span class="fc" id="L48">    }</span>
+
+<span class="fc" id="L50">    public MonitoredEntity(String key, EntityType type, String nameUk, String nameEn, String parentKey) {</span>
+<span class="fc" id="L51">        this.key = key;</span>
+<span class="fc" id="L52">        this.type = type;</span>
+<span class="fc" id="L53">        this.nameUk = nameUk;</span>
+<span class="fc" id="L54">        this.nameEn = nameEn;</span>
+<span class="fc" id="L55">        this.parentKey = parentKey;</span>
+<span class="fc" id="L56">    }</span>
+
+<span class="fc" id="L58">    public String getKey() { return key; }</span>
+<span class="fc" id="L59">    public EntityType getType() { return type; }</span>
+<span class="fc" id="L60">    public String getNameUk() { return nameUk; }</span>
+<span class="fc" id="L61">    public void setNameUk(String nameUk) { this.nameUk = nameUk; }</span>
+<span class="fc" id="L62">    public String getNameEn() { return nameEn; }</span>
+<span class="fc" id="L63">    public void setNameEn(String nameEn) { this.nameEn = nameEn; }</span>
+<span class="fc" id="L64">    public String getParentKey() { return parentKey; }</span>
+<span class="fc" id="L65">    public String getIodaCode() { return iodaCode; }</span>
+<span class="nc" id="L66">    public void setIodaCode(String iodaCode) { this.iodaCode = iodaCode; }</span>
+<span class="fc" id="L67">    public Double getLat() { return lat; }</span>
+<span class="fc" id="L68">    public Double getLon() { return lon; }</span>
+<span class="fc" id="L69">    public void setCentroid(Double lat, Double lon) { this.lat = lat; this.lon = lon; }</span>
+<span class="fc" id="L70">    public boolean isMajor() { return major; }</span>
+<span class="fc" id="L71">    public void setMajor(boolean major) { this.major = major; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

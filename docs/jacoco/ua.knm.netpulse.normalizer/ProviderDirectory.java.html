@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProviderDirectory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.normalizer</a> &gt; <span class="el_source">ProviderDirectory.java</span></div><h1>ProviderDirectory.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.normalizer;
+
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.config.NetPulseProperties;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Єдиний довідник провайдерів: ASN ↔ назва. Початковий список береться з
+ * {@code application.yml}, офіційні назви уточнюються через RIPEstat {@code as-overview}.
+ */
+@Component
+public class ProviderDirectory {
+
+<span class="fc" id="L19">    private final Map&lt;Integer, NetPulseProperties.ProviderConfig&gt; byAsn = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L20">    private final Map&lt;Integer, String&gt; holders = new LinkedHashMap&lt;&gt;();</span>
+
+<span class="fc" id="L22">    public ProviderDirectory(NetPulseProperties props) {</span>
+<span class="fc bfc" id="L23" title="All 2 branches covered.">        for (NetPulseProperties.ProviderConfig p : props.getProviders()) {</span>
+<span class="fc" id="L24">            byAsn.put(p.getAsn(), p);</span>
+<span class="fc" id="L25">        }</span>
+<span class="fc" id="L26">    }</span>
+
+    /** @return ASN провайдерів у порядку конфігурації */
+    public List&lt;Integer&gt; asns() {
+<span class="fc" id="L30">        return List.copyOf(byAsn.keySet());</span>
+    }
+
+    /** @return true, якщо ASN відстежується */
+    public boolean isMonitored(Integer asn) {
+<span class="nc bnc" id="L35" title="All 4 branches missed.">        return asn != null &amp;&amp; byAsn.containsKey(asn);</span>
+    }
+
+    /** @return канонічний ключ сутності для ASN */
+    public static String key(int asn) {
+<span class="fc" id="L40">        return &quot;AS&quot; + asn;</span>
+    }
+
+    /**
+     * @param key ключ виду {@code AS15895}
+     * @return номер ASN
+     */
+    public static int asnOf(String key) {
+<span class="nc" id="L48">        return Integer.parseInt(key.substring(2));</span>
+    }
+
+    /** @return коротка назва провайдера (з конфігурації) */
+    public String displayName(int asn) {
+<span class="fc" id="L53">        return Optional.ofNullable(byAsn.get(asn)).map(NetPulseProperties.ProviderConfig::getName).orElse(&quot;AS&quot; + asn);</span>
+    }
+
+    /** @return true для «великого» провайдера (для сповіщень) */
+    public boolean isMajor(int asn) {
+<span class="fc" id="L58">        return Optional.ofNullable(byAsn.get(asn)).map(NetPulseProperties.ProviderConfig::isMajor).orElse(false);</span>
+    }
+
+    /**
+     * Запамʼятовує офіційну назву власника ASN з RIPEstat.
+     *
+     * @param asn    номер
+     * @param holder назва з as-overview
+     */
+    public void registerHolder(int asn, String holder) {
+<span class="nc" id="L68">        holders.put(asn, holder);</span>
+<span class="nc" id="L69">    }</span>
+
+    /** @return офіційна назва з RIPEstat, якщо відома */
+    public Optional&lt;String&gt; holder(int asn) {
+<span class="fc" id="L73">        return Optional.ofNullable(holders.get(asn));</span>
+    }
+
+    /** @return незмінна карта офіційних назв */
+    public Map&lt;Integer, String&gt; holders() {
+<span class="nc" id="L78">        return Collections.unmodifiableMap(holders);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

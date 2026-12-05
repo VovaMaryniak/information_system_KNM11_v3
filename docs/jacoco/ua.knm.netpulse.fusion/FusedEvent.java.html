@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FusedEvent.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">FusedEvent.java</span></div><h1>FusedEvent.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+import ua.knm.netpulse.domain.Source;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+
+/**
+ * Кластер подій різних джерел, що описують один збій однієї сутності.
+ *
+ * @param entityKey сутність
+ * @param members   події-учасники
+ */
+<span class="fc" id="L19">public record FusedEvent(String entityKey, List&lt;EventView&gt; members) {</span>
+
+    /** @return найраніший початок */
+    public Instant start() {
+<span class="fc" id="L23">        return members.stream().map(EventView::start).min(Comparator.naturalOrder()).orElseThrow();</span>
+    }
+
+    /** @return найпізніший кінець */
+    public Instant end() {
+<span class="fc" id="L28">        return members.stream().map(EventView::end).max(Comparator.naturalOrder()).orElseThrow();</span>
+    }
+
+    /** @return незалежні джерела, що підтверджують подію */
+    public Set&lt;Source&gt; sources() {
+<span class="fc" id="L33">        return members.stream().map(EventView::source).collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    /** @return сигнали, що підтверджують подію */
+    public Set&lt;String&gt; signals() {
+<span class="fc" id="L38">        return members.stream().map(EventView::signal).collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    /** @return максимальна глибина падіння */
+    public double depth() {
+<span class="fc" id="L43">        return members.stream().mapToDouble(EventView::depth).max().orElse(0);</span>
+    }
+
+    /** @return максимальна кількість відключених зондів */
+    public int probesOffline() {
+<span class="fc" id="L48">        return members.stream().mapToInt(EventView::probesOffline).max().orElse(0);</span>
+    }
+
+    /** @return джерело, що побачило збій першим */
+    public Source firstSource() {
+<span class="fc" id="L53">        return members.stream().min(Comparator.comparing(EventView::start)).map(EventView::source).orElseThrow();</span>
+    }
+
+    /** @return тривалість */
+    public Duration duration() {
+<span class="fc" id="L58">        return Duration.between(start(), end());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

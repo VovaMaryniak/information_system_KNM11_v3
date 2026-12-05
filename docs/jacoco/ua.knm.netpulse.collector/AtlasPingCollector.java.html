@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AtlasPingCollector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.collector</a> &gt; <span class="el_source">AtlasPingCollector.java</span></div><h1>AtlasPingCollector.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.collector;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.collector.dto.CollectedBatch;
+import ua.knm.netpulse.collector.dto.RawObservation;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.SignalType;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.repository.ProbeRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Колектор результатів вбудованого публічного вимірювання RIPE Atlas (за замовчуванням
+ * #1001 — ping до k.root-servers.net по IPv4, кожні 240 с) для українських зондів.
+ * Повертає затримку і втрати на рівні зонда ({@code probe:ID}); агрегація до областей
+ * і провайдерів виконується в нормалізаторі.
+ */
+@Component
+public class AtlasPingCollector implements SignalCollector {
+
+<span class="fc" id="L31">    private static final Logger log = LoggerFactory.getLogger(AtlasPingCollector.class);</span>
+
+    private final NetPulseProperties props;
+    private final ApiHttpClient http;
+    private final ProbeRepository probes;
+
+<span class="fc" id="L37">    public AtlasPingCollector(NetPulseProperties props, ObjectMapper mapper, ProbeRepository probes) {</span>
+<span class="fc" id="L38">        this.props = props;</span>
+<span class="fc" id="L39">        this.http = new ApiHttpClient(&quot;atlas-ping&quot;, props.getAtlas(), mapper);</span>
+<span class="fc" id="L40">        this.probes = probes;</span>
+<span class="fc" id="L41">    }</span>
+
+    @Override
+    public String name() {
+<span class="fc" id="L45">        return &quot;atlas-ping&quot;;</span>
+    }
+
+    @Override
+    public Source source() {
+<span class="nc" id="L50">        return Source.ATLAS;</span>
+    }
+
+    @Override
+    public int maxHistoryDays(int historyDays) {
+<span class="fc" id="L55">        return Math.min(historyDays, props.getAtlas().getPingHistoryDays());</span>
+    }
+
+    @Override
+    public CollectedBatch collect(Instant from, Instant to, boolean backfill) {
+<span class="fc" id="L60">        CollectedBatch batch = new CollectedBatch(name());</span>
+<span class="fc" id="L61">        List&lt;Long&gt; ids = probes.findAll().stream()</span>
+<span class="pc bpc" id="L62" title="2 of 4 branches missed.">                .filter(p -&gt; p.getLastConnected() != null &amp;&amp; !p.getLastConnected().isBefore(from))</span>
+<span class="fc" id="L63">                .map(Probe::getId).sorted().toList();</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        if (ids.isEmpty()) {</span>
+<span class="fc" id="L65">            batch.warnings().add(&quot;no active probes known yet (run the 'atlas' collector first)&quot;);</span>
+<span class="fc" id="L66">            return batch;</span>
+        }
+<span class="fc" id="L68">        int bs = props.getAtlas().getProbeBatch();</span>
+<span class="fc" id="L69">        Duration chunk = props.getAtlas().getPingChunk();</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        for (int i = 0; i &lt; ids.size(); i += bs) {</span>
+<span class="fc" id="L71">            String list = ids.subList(i, Math.min(ids.size(), i + bs)).stream().map(String::valueOf)</span>
+<span class="fc" id="L72">                    .collect(Collectors.joining(&quot;,&quot;));</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">            for (Instant a = from; a.isBefore(to); a = a.plus(chunk)) {</span>
+<span class="pc bpc" id="L74" title="1 of 2 branches missed.">                Instant b = a.plus(chunk).isAfter(to) ? to : a.plus(chunk);</span>
+                try {
+<span class="fc" id="L76">                    JsonNode root = http.getJson(&quot;/measurements/&quot; + props.getAtlas().getPingMsm() + &quot;/results/?probe_ids=&quot; + list</span>
+<span class="fc" id="L77">                            + &quot;&amp;start=&quot; + a.getEpochSecond() + &quot;&amp;stop=&quot; + b.getEpochSecond() + &quot;&amp;format=json&quot;);</span>
+<span class="fc" id="L78">                    batch.observations().addAll(parsePingResults(root));</span>
+<span class="nc" id="L79">                } catch (RuntimeException e) {</span>
+<span class="nc" id="L80">                    batch.warnings().add(&quot;ping results: &quot; + e.getMessage());</span>
+<span class="nc" id="L81">                    log.warn(&quot;Atlas ping results failed: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L82">                }</span>
+            }
+        }
+<span class="fc" id="L85">        batch.addRequests(http.drainRequestCount());</span>
+<span class="fc" id="L86">        return batch;</span>
+    }
+
+    /**
+     * Розбирає результати ping: середня RTT (якщо є відповіді) і частка втрат, %.
+     *
+     * @param root масив результатів
+     * @return спостереження на рівні зонда
+     */
+    static List&lt;RawObservation&gt; parsePingResults(JsonNode root) {
+<span class="fc" id="L96">        List&lt;RawObservation&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        for (JsonNode r : root) {</span>
+<span class="fc" id="L98">            int sent = r.path(&quot;sent&quot;).asInt(0);</span>
+<span class="pc bpc" id="L99" title="1 of 2 branches missed.">            if (sent &lt;= 0) {</span>
+<span class="nc" id="L100">                continue;</span>
+            }
+<span class="fc" id="L102">            int rcvd = r.path(&quot;rcvd&quot;).asInt(0);</span>
+<span class="fc" id="L103">            Instant ts = Instant.ofEpochSecond(r.path(&quot;timestamp&quot;).asLong());</span>
+<span class="fc" id="L104">            String key = &quot;probe:&quot; + r.path(&quot;prb_id&quot;).asLong();</span>
+<span class="fc" id="L105">            int step = r.path(&quot;step&quot;).asInt(240);</span>
+<span class="fc" id="L106">            out.add(new RawObservation(key, SignalType.ATLAS_LOSS.key(), ts, 100.0 * (sent - rcvd) / sent, step));</span>
+<span class="fc" id="L107">            double avg = r.path(&quot;avg&quot;).asDouble(-1);</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">            if (rcvd &gt; 0 &amp;&amp; avg &gt; 0) {</span>
+<span class="fc" id="L109">                out.add(new RawObservation(key, SignalType.ATLAS_RTT.key(), ts, avg, step));</span>
+            }
+<span class="fc" id="L111">        }</span>
+<span class="fc" id="L112">        return out;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

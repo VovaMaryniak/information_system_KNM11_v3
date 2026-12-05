@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FusionService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.fusion</a> &gt; <span class="el_source">FusionService.java</span></div><h1>FusionService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.fusion;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.EventContribution;
+import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.domain.ProbeStatusEvent;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.normalizer.AtlasAvailabilityBuilder;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.normalizer.IngestService;
+import ua.knm.netpulse.normalizer.ProviderDirectory;
+import ua.knm.netpulse.repository.OutageEventRepository;
+import ua.knm.netpulse.repository.ProbeRepository;
+import ua.knm.netpulse.repository.ProbeStatusEventRepository;
+import ua.knm.netpulse.repository.SourceEventRepository;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Зводить події джерел у {@link OutageEvent} для кожної комбінації «детектор × стратегія злиття».
+ * Ключ події детермінований ({@code fusion|detector|entity|start}), тож повторний запуск
+ * оновлює наявні записи замість створення дублікатів.
+ */
+@Service
+public class FusionService {
+
+<span class="fc" id="L40">    private static final Logger log = LoggerFactory.getLogger(FusionService.class);</span>
+
+    private final SourceEventRepository sourceEvents;
+    private final OutageEventRepository outages;
+    private final ProbeRepository probes;
+    private final ProbeStatusEventRepository statusEvents;
+    private final EntityRegistry registry;
+    private final IngestService ingest;
+    private final ProviderDirectory providers;
+    private final NetPulseProperties props;
+
+    public FusionService(SourceEventRepository sourceEvents, OutageEventRepository outages, ProbeRepository probes,
+                         ProbeStatusEventRepository statusEvents, EntityRegistry registry, IngestService ingest,
+<span class="fc" id="L53">                         ProviderDirectory providers, NetPulseProperties props) {</span>
+<span class="fc" id="L54">        this.sourceEvents = sourceEvents;</span>
+<span class="fc" id="L55">        this.outages = outages;</span>
+<span class="fc" id="L56">        this.probes = probes;</span>
+<span class="fc" id="L57">        this.statusEvents = statusEvents;</span>
+<span class="fc" id="L58">        this.registry = registry;</span>
+<span class="fc" id="L59">        this.ingest = ingest;</span>
+<span class="fc" id="L60">        this.providers = providers;</span>
+<span class="fc" id="L61">        this.props = props;</span>
+<span class="fc" id="L62">    }</span>
+
+    /** @return ваги джерел з конфігурації */
+    public Map&lt;Source, Double&gt; weights() {
+<span class="fc" id="L66">        Map&lt;Source, Double&gt; w = new EnumMap&lt;&gt;(Source.class);</span>
+<span class="fc" id="L67">        props.getDetection().getSourceWeights().forEach((k, v) -&gt; w.put(Source.parse(k), v));</span>
+<span class="fc" id="L68">        return w;</span>
+    }
+
+    /** @return кластеризатор з конфігурації */
+    public EventClusterer clusterer() {
+<span class="fc" id="L73">        return new EventClusterer(EventClusterer.Mode.TOLERANCE, props.getDetection().getTolerance(), props.getDetection().getMinIou());</span>
+    }
+
+    /**
+     * Перераховує узгоджені події для всіх комбінацій у вікні.
+     *
+     * @param from      початок вікна
+     * @param to        кінець вікна
+     * @param detectors детектори
+     * @param fusions   стратегії
+     * @return кількість збережених подій
+     */
+    @Transactional
+    public int recompute(Instant from, Instant to, List&lt;String&gt; detectors, List&lt;String&gt; fusions) {
+<span class="fc" id="L87">        Instant loadFrom = from.minus(Duration.ofDays(2));</span>
+<span class="fc" id="L88">        List&lt;Probe&gt; allProbes = probes.findAll();</span>
+<span class="fc" id="L89">        List&lt;ProbeStatusEvent&gt; allStatus = statusEvents.findByTsBetweenOrderByTs(Instant.EPOCH, to.plus(Duration.ofDays(1)));</span>
+<span class="fc" id="L90">        AtlasAvailabilityBuilder probeState = new AtlasAvailabilityBuilder(props.getGrid(), Duration.ofDays(7),</span>
+<span class="fc" id="L91">                props.getCountry(), providers.asns());</span>
+<span class="fc" id="L92">        int saved = 0;</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (String det : detectors) {</span>
+<span class="fc" id="L94">            List&lt;EventView&gt; views = sourceEvents.findOverlapping(det, loadFrom, to).stream().map(EventView::of).toList();</span>
+<span class="fc" id="L95">            List&lt;FusedEvent&gt; clusters = clusterer().cluster(views);</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            for (String fu : fusions) {</span>
+<span class="fc" id="L97">                EventFusionStrategy strategy = FusionFactory.create(fu, weights(), props.getDetection().getWeightedThreshold());</span>
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">                List&lt;FusedEvent&gt; selected = strategy.select(clusters).stream().filter(c -&gt; !c.end().isBefore(from)).toList();</span>
+<span class="fc" id="L99">                saved += persist(det, fu, from, selected, allProbes, allStatus, probeState);</span>
+<span class="fc" id="L100">            }</span>
+<span class="fc" id="L101">        }</span>
+<span class="fc" id="L102">        log.info(&quot;Fusion: {} outage events saved in [{}, {}]&quot;, saved, from, to);</span>
+<span class="fc" id="L103">        return saved;</span>
+    }
+
+    private int persist(String det, String fu, Instant from, List&lt;FusedEvent&gt; selected, List&lt;Probe&gt; allProbes,
+                        List&lt;ProbeStatusEvent&gt; allStatus, AtlasAvailabilityBuilder probeState) {
+<span class="fc" id="L108">        Set&lt;String&gt; keep = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L109">        List&lt;OutageEvent&gt; toSave = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        for (FusedEvent c : selected) {</span>
+<span class="fc" id="L111">            String key = fu + &quot;|&quot; + det + &quot;|&quot; + c.entityKey() + &quot;|&quot; + c.start().getEpochSecond();</span>
+<span class="fc" id="L112">            keep.add(key);</span>
+<span class="fc" id="L113">            OutageEvent o = outages.findByEventKey(key).orElse(null);</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            if (o == null) {</span>
+<span class="fc" id="L115">                o = new OutageEvent(key, c.entityKey(), det, fu, c.start(), c.end());</span>
+            } else {
+<span class="fc" id="L117">                o.setEnd(c.end());</span>
+<span class="fc" id="L118">                o.getContributions().clear();</span>
+            }
+<span class="fc" id="L120">            fill(o, c, allProbes, allStatus, probeState, selected);</span>
+<span class="fc" id="L121">            toSave.add(o);</span>
+<span class="fc" id="L122">        }</span>
+        // події стратегії, що зникли після перерахунку
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        for (OutageEvent old : outages.findStartingFrom(det, fu, from.minus(Duration.ofDays(2)))) {</span>
+<span class="pc bpc" id="L125" title="2 of 4 branches missed.">            if (!old.getEnd().isBefore(from) &amp;&amp; !keep.contains(old.getEventKey())) {</span>
+<span class="nc" id="L126">                outages.delete(old);</span>
+            }
+<span class="fc" id="L128">        }</span>
+<span class="fc" id="L129">        outages.saveAll(toSave);</span>
+<span class="fc" id="L130">        return toSave.size();</span>
+    }
+
+    private void fill(OutageEvent o, FusedEvent c, List&lt;Probe&gt; allProbes, List&lt;ProbeStatusEvent&gt; allStatus,
+                      AtlasAvailabilityBuilder probeState, List&lt;FusedEvent&gt; all) {
+<span class="fc" id="L135">        Instant start = c.start();</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        for (EventView m : c.members()) {</span>
+<span class="fc" id="L137">            o.addContribution(new EventContribution(m.id(), m.source(), m.signal(), m.entityKey(), m.start(), m.end(),</span>
+<span class="fc" id="L138">                    m.depth(), Duration.between(start, m.start()).toMinutes()));</span>
+<span class="fc" id="L139">        }</span>
+<span class="fc" id="L140">        Set&lt;Long&gt; ids = allProbes.stream().filter(p -&gt; ingest.belongs(p, c.entityKey())).map(Probe::getId).collect(Collectors.toSet());</span>
+<span class="pc bpc" id="L141" title="1 of 2 branches missed.">        Set&lt;Long&gt; offline = ids.isEmpty() ? Set.of()</span>
+<span class="fc" id="L142">                : probeState.offlineDuring(allStatus.stream().filter(e -&gt; ids.contains(e.getProbeId())).toList(), c.start(), c.end());</span>
+<span class="fc" id="L143">        int probesOffline = Math.max(offline.size(), c.probesOffline());</span>
+<span class="fc" id="L144">        o.setProbesOffline(probesOffline);</span>
+<span class="fc" id="L145">        o.setOfflineProbeIds(offline.stream().limit(200).map(String::valueOf).collect(Collectors.joining(&quot;,&quot;)));</span>
+<span class="fc" id="L146">        o.setSourceCount(c.sources().size());</span>
+<span class="fc" id="L147">        o.setSignalCount(c.signals().size());</span>
+<span class="fc" id="L148">        o.setDepth(Math.round(c.depth() * 1000) / 1000.0);</span>
+<span class="fc" id="L149">        o.setFirstSource(c.firstSource());</span>
+<span class="fc" id="L150">        o.setConfidence(ConfidenceScorer.score(c.sources().size(), c.signals().size(), c.depth(), c.duration().toMinutes(),</span>
+<span class="pc bpc" id="L151" title="1 of 2 branches missed.">                c.probesOffline() &gt; 0 ? probesOffline : 0));</span>
+<span class="fc" id="L152">        String related = all.stream()</span>
+<span class="pc bpc" id="L153" title="1 of 6 branches missed.">                .filter(x -&gt; x != c &amp;&amp; registry.related(x.entityKey(), c.entityKey()) &amp;&amp; !x.entityKey().equals(c.entityKey()))</span>
+<span class="fc" id="L154">                .filter(x -&gt; IntervalMath.overlaps(x.start(), x.end(), c.start(), c.end(), props.getDetection().getTolerance()))</span>
+<span class="fc" id="L155">                .map(FusedEvent::entityKey).distinct().sorted().limit(40).collect(Collectors.joining(&quot;,&quot;));</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        o.setRelatedEntities(related.isEmpty() ? null : related);</span>
+<span class="fc" id="L157">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>
