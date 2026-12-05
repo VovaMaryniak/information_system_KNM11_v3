@@ -11,8 +11,8 @@
 - [x] 7. Планувальник, backfill, fetch_log, POST /api/collect
 - [x] 8. Аналітика: індекс здоров'я, статистика, теплова карта, джерела, сповіщення, експорт
 - [x] 9. REST API + Swagger UI, повний UI (карта, програвач, таймлайн, сторінка події)
-- [ ] 10. Модуль експериментів (CLI, знімки, метрики, синтетичний тест, XChart)
-- [ ] 11. Тести (unit, WireMock, @DataJpaTest), JaCoCo ≥ 70%
+- [x] 10. Модуль експериментів (CLI, знімки, метрики, синтетичний тест, XChart)
+- [x] 11. Тести (unit, WireMock, @DataJpaTest), JaCoCo ≥ 70%
 - [ ] 12. docs/ (UML, ER, методи), README, Dockerfile, docker-compose
 
 ## Поточна робота

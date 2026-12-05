@@ -1,0 +1,6 @@
+# Ручна розмітка інцидентів (ground truth) для експериментів UA-NetPulse.
+# Заповнюється вручну. Рядки, що починаються з '#', ігноруються.
+# start_utc, end_utc — ISO-8601 у UTC без зони (напр. 2026-10-01T04:00).
+# entities — ключі сутностей через ';': UA, UA-30 (ISO 3166-2:UA), AS15895 тощо.
+# reference — посилання на джерело (новина, пост оператора, звіт IODA тощо).
+start_utc,end_utc,entities,description,reference
