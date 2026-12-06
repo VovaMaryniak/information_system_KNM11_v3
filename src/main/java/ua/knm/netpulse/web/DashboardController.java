@@ -63,6 +63,8 @@ public class DashboardController {
 
     @GetMapping("/how-it-works")
     public String how(Model model) {
+        model.addAttribute("signals", java.util.Arrays.stream(ua.knm.netpulse.domain.SignalType.values())
+                .map(st -> java.util.Map.of("key", st.key(), "source", st.source().name())).toList());
         return page(model, "how");
     }
 

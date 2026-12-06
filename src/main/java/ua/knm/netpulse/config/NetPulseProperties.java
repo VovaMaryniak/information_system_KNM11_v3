@@ -234,6 +234,8 @@ public class NetPulseProperties {
         private int autoRefreshSeconds = 60;
         /** Часовий пояс для відображення часу. */
         private String zone = "Europe/Kyiv";
+        /** Каталог із результатами експериментів, які показує сторінка «Для дослідника». */
+        private String resultsDir = "results";
 
         public double getStatusOk() { return statusOk; }
         public void setStatusOk(double statusOk) { this.statusOk = statusOk; }
@@ -251,6 +253,8 @@ public class NetPulseProperties {
         public void setAutoRefreshSeconds(int autoRefreshSeconds) { this.autoRefreshSeconds = autoRefreshSeconds; }
         public String getZone() { return zone; }
         public void setZone(String zone) { this.zone = zone; }
+        public String getResultsDir() { return resultsDir; }
+        public void setResultsDir(String resultsDir) { this.resultsDir = resultsDir; }
     }
 
     public String getCountry() { return country; }

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.research})}"></head>
+<body>
+<header th:replace="~{layout :: header('research')}"></header>
+<main id="main" class="page">
+    <h1 th:text="#{research.title}">Для дослідника</h1>
+    <p class="lead" th:text="#{research.intro}"></p>
+
+    <section class="card">
+        <label class="switch">
+            <input type="checkbox" id="researchToggle">
+            <span th:text="#{research.toggle}"></span>
+        </label>
+        <button type="button" class="info" th:attr="data-tip=#{research.toggle.hint},aria-label=#{common.info}">ⓘ</button>
+    </section>
+
+    <form class="card filters" id="form" th:attr="aria-label=#{research.method}" onsubmit="return false">
+        <label><span th:text="#{research.detector}"></span>
+            <select id="detector"><option th:each="d : ${detectors}" th:value="${d}" th:text="${d}" th:selected="${d == uiConfig['defaultDetector']}"></option></select></label>
+        <label><span th:text="#{research.fusion}"></span>
+            <select id="fusion"><option th:each="f : ${fusions}" th:value="${f}" th:text="${f}" th:selected="${f == uiConfig['defaultFusion']}"></option></select></label>
+        <label><span th:text="#{research.entity}"></span>
+            <select id="entity">
+                <option value="">*</option>
+                <option th:each="e : ${entities}" th:value="${e.key}" th:text="${e.key + ' — ' + e.nameUk}"></option>
+            </select></label>
+        <label><span th:text="#{research.from}"></span><input type="datetime-local" id="from"></label>
+        <label><span th:text="#{research.to}"></span><input type="datetime-local" id="to"></label>
+        <label><span>minConfidence</span><input type="number" id="minConf" min="0" max="1" step="0.05" value="0"></label>
+        <div class="filter"><button type="button" class="btn" id="apply" th:text="#{research.apply}"></button></div>
+    </form>
+
+    <section class="card" aria-labelledby="hEvents">
+        <h2 id="hEvents" th:text="#{research.events}"></h2>
+        <p id="eventsCount" class="muted small"></p>
+        <div id="events" class="tbl-wrap scroll-y"></div>
+    </section>
+
+    <div class="grid-2 even">
+        <section class="card" aria-labelledby="hSources">
+            <h2 id="hSources"><span th:text="#{research.sources}"></span>
+                <button type="button" class="info" th:attr="data-tip=#{research.sources.hint},aria-label=#{common.info}">ⓘ</button></h2>
+            <div id="sources"></div>
+        </section>
+        <section class="card" aria-labelledby="hLinks">
+            <h2 id="hLinks" th:text="#{research.links}"></h2>
+            <ul class="links">
+                <li><a href="/swagger-ui.html" th:text="#{research.links.swagger}"></a></li>
+                <li><a href="/api/status" th:text="#{research.links.status}"></a></li>
+                <li><a id="lnkCsv" href="/api/export.csv" th:text="#{research.links.csv}"></a></li>
+                <li><a id="lnkGeo" href="/api/export.geojson" th:text="#{research.links.geojson}"></a></li>
+                <li><a href="/api/fetch-log" th:text="#{research.links.fetchlog}"></a></li>
+            </ul>
+            <p><button type="button" class="btn secondary" id="collect" th:text="#{research.collect}"></button>
+                <span id="collectMsg" class="muted small" aria-live="polite"></span></p>
+        </section>
+    </div>
+
+    <section class="card" aria-labelledby="hRaw">
+        <h2 id="hRaw"><span th:text="#{research.raw}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{research.raw.hint},aria-label=#{common.info}">ⓘ</button></h2>
+        <div class="filters">
+            <label><span th:text="#{research.entity}"></span>
+                <select id="rawEntity"><option th:each="e : ${entities}" th:value="${e.key}" th:text="${e.key + ' — ' + e.nameUk}" th:selected="${e.key == 'UA'}"></option></select></label>
+            <label><span th:text="#{research.signal}"></span><select id="rawSignal"></select></label>
+        </div>
+        <div class="chart-wrap"><canvas id="rawChart" role="img" th:attr="aria-label=#{research.raw}"></canvas></div>
+    </section>
+
+    <section class="card" aria-labelledby="hExp">
+        <h2 id="hExp"><span th:text="#{research.experiments}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{research.experiments.hint},aria-label=#{common.info}">ⓘ</button></h2>
+        <div id="experiments" class="tbl-wrap"></div>
+        <h3 th:text="#{research.experiments.charts}"></h3>
+        <div id="expCharts" class="thumbs"></div>
+    </section>
+
+    <section class="card" aria-labelledby="hLog">
+        <h2 id="hLog"><span th:text="#{research.collectors}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{research.collectors.hint},aria-label=#{common.info}">ⓘ</button></h2>
+        <div id="fetchLog" class="tbl-wrap"></div>
+    </section>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/research.js}"></script>
+</body>
+</html>

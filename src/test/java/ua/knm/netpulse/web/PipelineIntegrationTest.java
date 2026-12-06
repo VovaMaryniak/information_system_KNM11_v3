@@ -212,6 +212,15 @@ class PipelineIntegrationTest {
                 .andExpect(content().string(containsString("Наскільки стабільні провайдери?")));
         mvc.perform(get("/regions")).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Як працює зв’язок в областях?")));
+        mvc.perform(get("/how-it-works")).andExpect(status().isOk()).andExpect(view().name("how"))
+                .andExpect(content().string(containsString("Словник термінів")))
+                .andExpect(content().string(containsString("80–100")));
+        mvc.perform(get("/research")).andExpect(status().isOk()).andExpect(view().name("research"))
+                .andExpect(content().string(containsString("robust-z")));
+        mvc.perform(get("/api/research/experiments")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.files").isArray());
+        mvc.perform(get("/api/research/files/..%2Fpom.xml")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/api/research/files/missing_file.csv")).andExpect(status().isNotFound());
         mvc.perform(get("/dashboard")).andExpect(status().is3xxRedirection());
         mvc.perform(get("/events/" + id)).andExpect(status().is3xxRedirection());
         mvc.perform(get("/api/overview")).andExpect(status().isOk())

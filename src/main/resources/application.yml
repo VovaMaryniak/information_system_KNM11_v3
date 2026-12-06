@@ -119,3 +119,5 @@ netpulse:
     public-min-confidence: 0.4
     auto-refresh-seconds: 60
     zone: Europe/Kyiv
+    # Каталог результатів експериментів для сторінки «Для дослідника»
+    results-dir: results

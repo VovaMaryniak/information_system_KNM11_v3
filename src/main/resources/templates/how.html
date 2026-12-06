@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.how})}"></head>
+<body>
+<header th:replace="~{layout :: header('how')}"></header>
+<main id="main" class="page prose-page" th:with="ok=${uiConfig['statusOk']},deg=${uiConfig['statusDegraded']},ser=${uiConfig['statusSerious']}">
+    <h1 th:text="#{how.title}">Як це працює</h1>
+    <p class="lead" th:text="#{how.intro}"></p>
+
+    <nav class="card toc" th:attr="aria-label=#{how.toc}">
+        <b th:text="#{how.toc}">Зміст</b>
+        <ol>
+            <li><a href="#sources" th:text="#{how.sources.title}"></a></li>
+            <li><a href="#statuses" th:text="#{how.statuses.title}"></a></li>
+            <li><a href="#detect" th:text="#{how.detect.title}"></a></li>
+            <li><a href="#confidence" th:text="#{how.confidence.title}"></a></li>
+            <li><a href="#signals" th:text="#{how.signals.title}"></a></li>
+            <li><a href="#limits" th:text="#{how.limits.title}"></a></li>
+            <li><a href="#glossary" th:text="#{how.glossary.title}"></a></li>
+        </ol>
+    </nav>
+
+    <section class="card" id="sources" aria-labelledby="hSources">
+        <h2 id="hSources" th:text="#{how.sources.title}">Звідки дані</h2>
+        <div class="source-cards">
+            <article>
+                <h3 th:text="#{source.IODA.long}"></h3>
+                <p th:text="#{how.sources.ioda}"></p>
+                <a href="https://ioda.inetintel.cc.gatech.edu/" rel="noopener" th:text="#{how.sources.link} + ' →'"></a>
+            </article>
+            <article>
+                <h3 th:text="#{source.ATLAS.long}"></h3>
+                <p th:text="#{how.sources.atlas}"></p>
+                <a href="https://atlas.ripe.net/" rel="noopener" th:text="#{how.sources.link} + ' →'"></a>
+            </article>
+            <article>
+                <h3 th:text="#{source.RIPESTAT.long}"></h3>
+                <p th:text="#{how.sources.ripestat}"></p>
+                <a href="https://stat.ripe.net/" rel="noopener" th:text="#{how.sources.link} + ' →'"></a>
+            </article>
+        </div>
+    </section>
+
+    <section class="card" id="statuses" aria-labelledby="hStatuses">
+        <h2 id="hStatuses" th:text="#{how.statuses.title}">Що означають кольори і статуси</h2>
+        <p th:text="#{how.statuses.intro}"></p>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th scope="col" th:text="#{how.statuses.col.status}"></th><th scope="col" th:text="#{how.statuses.col.index}"></th><th scope="col" th:text="#{how.statuses.col.meaning}"></th></tr></thead>
+            <tbody>
+            <tr><td><span class="chip st-ok"><span class="chip-icon" aria-hidden="true">✓</span><span th:text="#{status.ok}"></span></span></td>
+                <td th:text="#{status.range(${ok}, 100)}"></td><td th:text="#{status.ok.hint}"></td></tr>
+            <tr><td><span class="chip st-degraded"><span class="chip-icon" aria-hidden="true">!</span><span th:text="#{status.degraded}"></span></span></td>
+                <td th:text="#{status.range(${deg}, ${ok - 1})}"></td><td th:text="#{status.degraded.hint}"></td></tr>
+            <tr><td><span class="chip st-serious"><span class="chip-icon" aria-hidden="true">▲</span><span th:text="#{status.serious}"></span></span></td>
+                <td th:text="#{status.range(${ser}, ${deg - 1})}"></td><td th:text="#{status.serious.hint}"></td></tr>
+            <tr><td><span class="chip st-down"><span class="chip-icon" aria-hidden="true">✕</span><span th:text="#{status.down}"></span></span></td>
+                <td th:text="#{status.range(0, ${ser - 1})}"></td><td th:text="#{status.down.hint}"></td></tr>
+            <tr><td><span class="chip st-nodata"><span class="chip-icon" aria-hidden="true">?</span><span th:text="#{status.nodata}"></span></span></td>
+                <td>—</td><td th:text="#{status.nodata.hint}"></td></tr>
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <section class="card" id="detect" aria-labelledby="hDetect">
+        <h2 id="hDetect" th:text="#{how.detect.title}">Як система визначає збій</h2>
+        <ol class="steps">
+            <li th:text="#{how.detect.step1}"></li>
+            <li th:text="#{how.detect.step2}"></li>
+            <li th:text="#{how.detect.step3}"></li>
+            <li th:text="#{how.detect.step4}"></li>
+            <li th:text="#{how.detect.step5}"></li>
+        </ol>
+    </section>
+
+    <section class="card" id="confidence" aria-labelledby="hConf">
+        <h2 id="hConf" th:text="#{how.confidence.title}">Що таке впевненість</h2>
+        <p th:text="#{how.confidence.text}"></p>
+        <ul class="conf-list">
+            <li><span class="conf conf-high"><b th:text="#{confidence.high}"></b></span> — <span th:text="#{how.confidence.high}"></span></li>
+            <li><span class="conf conf-medium"><b th:text="#{confidence.medium}"></b></span> — <span th:text="#{how.confidence.medium}"></span></li>
+            <li><span class="conf conf-low"><b th:text="#{confidence.low}"></b></span> — <span th:text="#{how.confidence.low}"></span></li>
+        </ul>
+    </section>
+
+    <section class="card" id="signals" aria-labelledby="hSignals">
+        <h2 id="hSignals" th:text="#{how.signals.title}">Які показники ми відстежуємо</h2>
+        <p th:text="#{how.signals.intro}"></p>
+        <dl class="gloss">
+            <th:block th:each="s : ${signals}">
+                <dt><span th:text="#{${'signal.' + s.key}}"></span> <span class="muted small" th:text="'· ' + #{${'source.' + s.source}}"></span></dt>
+                <dd th:text="#{${'signal.' + s.key + '.hint'}}"></dd>
+            </th:block>
+        </dl>
+    </section>
+
+    <section class="card" id="limits" aria-labelledby="hLimits">
+        <h2 id="hLimits" th:text="#{how.limits.title}">Що варто знати</h2>
+        <ul>
+            <li th:text="#{how.limits.delay}"></li>
+            <li th:text="#{how.limits.occupied}"></li>
+            <li th:text="#{how.limits.sensors}"></li>
+        </ul>
+    </section>
+
+    <section class="card" id="glossary" aria-labelledby="hGloss">
+        <h2 id="hGloss" th:text="#{how.glossary.title}">Словник термінів</h2>
+        <dl class="gloss">
+            <th:block th:each="k : ${ {'outage','normal','index','drop','confidence','provider','as','sensor','bgp','active','telescope'} }">
+                <dt th:text="#{${'gloss.' + k}}"></dt>
+                <dd th:text="#{${'gloss.' + k + '.text'}}"></dd>
+            </th:block>
+        </dl>
+    </section>
+
+    <p class="muted"><a href="/research" th:text="#{how.research}"></a></p>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+</body>
+</html>
