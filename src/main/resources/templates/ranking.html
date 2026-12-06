@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(${rankingType == 'providers'} ? #{nav.providers} : #{nav.regions})}"></head>
+<body th:attr="data-type=${rankingType}">
+<header th:replace="~{layout :: header(${rankingType})}"></header>
+<main id="main" class="page">
+    <h1 th:text="${rankingType == 'providers'} ? #{ranking.providers.title} : #{ranking.regions.title}"></h1>
+    <p class="lead" th:text="#{ranking.hint}"></p>
+    <div class="toolbar">
+        <span class="filter-label" id="lblPeriod" th:text="#{period.label}">Період</span>
+        <div id="period" aria-labelledby="lblPeriod"></div>
+    </div>
+
+    <section class="card" aria-labelledby="tblTitle">
+        <h2 id="tblTitle" class="sr-only" th:text="${rankingType == 'providers'} ? #{ranking.providers.title} : #{ranking.regions.title}"></h2>
+        <p class="muted small" th:text="#{ranking.select}"></p>
+        <div id="table"></div>
+    </section>
+
+    <section class="card" id="detail" hidden aria-labelledby="detailTitle">
+        <div class="panel-head">
+            <h2 id="detailTitle"></h2>
+            <button type="button" class="btn secondary" id="btnClose" th:text="#{ranking.chart.close}"></button>
+        </div>
+        <div id="detailStatus"></div>
+        <div id="chart"></div>
+        <h3 th:text="#{ranking.chart.outages}"></h3>
+        <ul id="detailOutages" class="outage-list"></ul>
+    </section>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/ranking.js}"></script>
+</body>
+</html>

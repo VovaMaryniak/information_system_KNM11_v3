@@ -59,6 +59,28 @@ const NP = (() => {
     if (s < 6 * 3600) return t('time.hoursAgo', Math.floor(s / 3600));
     return dateTime(ts);
   }
+  /** Зсув київського часу від UTC у хвилинах для моменту ms. */
+  function kyivOffset(ms) {
+    const d = new Date(ms);
+    return (Date.parse(d.toLocaleString('en-US', {timeZone: 'Europe/Kyiv'}))
+      - Date.parse(d.toLocaleString('en-US', {timeZone: 'UTC'}))) / 60000;
+  }
+  /** «Круглі» поділки осі часу за київським часом (повні години або півночі). */
+  function timeTicks(from, to) {
+    const span = to - from, H = 3600000;
+    const steps = [H / 6, H / 4, H / 2, H, 2 * H, 3 * H, 6 * H, 12 * H, DAY, 2 * DAY, 7 * DAY, 14 * DAY];
+    const step = steps.find(s => span / s <= 7) || 30 * DAY;
+    const out = [];
+    const off = kyivOffset(from) * 60000;
+    let t0 = Math.ceil((from + off) / Math.min(step, DAY)) * Math.min(step, DAY) - off;
+    if (step > DAY) t0 = Math.ceil((from + off) / DAY) * DAY - off;
+    for (let x = t0; x <= to && out.length < 40; x += step) {
+      // поправка на перехід на літній/зимовий час для поділок «опівночі»
+      const fix = step >= DAY ? (kyivOffset(from) - kyivOffset(x)) * 60000 : 0;
+      out.push({value: x + fix});
+    }
+    return out;
+  }
   function axisLabel(ms, spanMs) {
     return spanMs <= 1.5 * DAY ? fTime.format(ms) : fDayMonthShort.format(ms) + (spanMs <= 4 * DAY ? ' ' + fTime.format(ms) : '');
   }
@@ -307,7 +329,8 @@ const NP = (() => {
         interaction: {mode: 'nearest', axis: 'x', intersect: false},
         scales: {
           x: {type: 'linear', min: from, max: to, title: {display: true, text: t('chart.xAxis')},
-            ticks: {maxRotation: 0, autoSkip: true, maxTicksLimit: 7, callback: v => axisLabel(v, span)}},
+            afterBuildTicks: ax => { ax.ticks = timeTicks(from, to); },
+            ticks: {maxRotation: 0, autoSkip: true, callback: v => axisLabel(v, span)}},
           y: {min: 0, suggestedMax: 120, title: {display: true, text: t('chart.yAxis')}, ticks: {callback: v => v + ' %'}}
         },
         plugins: {
@@ -432,5 +455,5 @@ const NP = (() => {
 
   return {t, plural, count, esc, time, dateTime, relative, axisLabel, COLORS, statusKeyOf, chip, confidence, legend,
     statusRange, info, loading, empty, fail, get, qs, PERIODS, periodBar, periodRange, iso, researchMode, setResearchMode,
-    signalChart, regionMap, entityType, outageItem, cfg: CFG};
+    signalChart, regionMap, entityType, outageItem, timeTicks, cfg: CFG};
 })();

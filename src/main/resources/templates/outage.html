@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.outages})}"></head>
+<body th:attr="data-event-id=${eventId}">
+<header th:replace="~{layout :: header('outages')}"></header>
+<main id="main" class="page">
+    <p><a href="/outages" th:text="#{event.back}">← До списку збоїв</a></p>
+    <div id="content">
+        <section class="hero" id="hero">
+            <h1 id="title"></h1>
+            <div id="summary" aria-live="polite"></div>
+        </section>
+        <section class="cards six" id="cards"></section>
+
+        <section class="card" aria-labelledby="chartTitle">
+            <h2 id="chartTitle"></h2>
+            <p class="muted small" th:text="#{event.chart.hint}"></p>
+            <div id="chart"></div>
+        </section>
+
+        <div class="grid-2">
+            <section class="card" aria-labelledby="srcTitle">
+                <h2 id="srcTitle"><span th:text="#{event.sources.title}"></span>
+                    <button type="button" class="info" th:attr="data-tip=#{event.sources.hint},aria-label=#{common.info}">ⓘ</button></h2>
+                <div id="sources"></div>
+            </section>
+            <section class="card" aria-labelledby="sensTitle">
+                <h2 id="sensTitle"><span th:text="#{event.sensors.title}"></span>
+                    <button type="button" class="info" th:attr="data-tip=#{event.sensors.hint},aria-label=#{common.info}">ⓘ</button></h2>
+                <div id="sensorsMap" class="map small" th:attr="aria-label=#{event.sensors.map}"></div>
+                <div id="sensors"></div>
+            </section>
+        </div>
+
+        <section class="card research-only" aria-labelledby="techTitle">
+            <h2 id="techTitle" th:text="#{common.technical}">Технічні деталі</h2>
+            <pre class="tech-box mono" id="tech"></pre>
+        </section>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/outage.js}"></script>
+</body>
+</html>

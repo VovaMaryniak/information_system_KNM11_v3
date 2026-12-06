@@ -57,9 +57,13 @@ h3 { font-size: 16px; margin: 14px 0 8px; }
 .summary-problems { font-size: 17px; margin: 2px 0 6px; color: #8a3a00; }
 .updated { color: var(--muted); font-size: 13.5px; margin: 6px 0 0; }
 .cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.cards.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
 .kpi-label { color: var(--muted); font-size: 13.5px; display: flex; align-items: center; gap: 4px; }
 .kpi-value { font-size: 24px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.kpi-value-sm { font-size: 19px; }
+.cards-note { grid-column: 1 / -1; margin: 0; }
+.tbl-wrap { overflow-x: auto; }
 .kpi-value a { color: inherit; text-decoration: none; }
 .kpi-value a:hover { text-decoration: underline; }
 .kpi-sub { color: var(--muted); font-size: 13.5px; }
@@ -167,6 +171,24 @@ select, input[type=text], input[type=datetime-local], input[type=date] { font: i
 
 /* ---------- теплова карта ---------- */
 .heatmap { overflow-x: auto; }
+.hm-grad { display: inline-block; width: 80px; height: 10px; border-radius: 3px; vertical-align: middle;
+  background: linear-gradient(90deg, rgba(211,47,47,.12), rgba(211,47,47,1)); }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.tl-item { display: inline-flex; gap: 6px; align-items: center; }
+.filter { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--muted); }
+.filter-label { display: inline-flex; gap: 4px; align-items: center; }
+.filters select { min-height: 38px; padding: 6px 10px; border: 1px solid #c5cfdc; border-radius: 8px; background: #fff; font: inherit; color: var(--text); min-width: 180px; }
+
+.btn:disabled { opacity: .55; cursor: default; }
+.count { margin: 10px 2px; font-weight: 600; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0 14px; }
+.link-btn { background: none; border: 0; padding: 2px 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.tbl-rank tbody tr { cursor: pointer; }
+.tbl-rank tbody tr:hover, .tbl-rank tbody tr.selected { background: #eef4fd; }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bar-cell { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.bar-cell .bar { display: block; height: 8px; border-radius: 4px; background: var(--down); flex: 0 0 auto; }
+.bar-cell .bar { width: calc(var(--w, 100) * 0.7px); }
 .heatmap table { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
 .heatmap th { font-weight: 500; color: var(--muted); padding: 0 4px; }
 .heatmap td { width: 26px; height: 24px; border-radius: 3px; background: #f0f2f5; }
@@ -227,7 +249,7 @@ body.research-mode td.research-only, body.research-mode th.research-only { displ
   .page { padding: 12px 12px 24px; }
   h1 { font-size: 21px; }
   .summary { font-size: 18px; }
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .cards, .cards.six { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpi { min-height: 0; padding: 12px; }
   .kpi-value { font-size: 19px; }
   .chip-big { font-size: 16px; }
@@ -239,5 +261,5 @@ body.research-mode td.research-only, body.research-mode th.research-only { displ
   .tbl .hide-sm { display: none; }
 }
 @media (max-width: 420px) {
-  .cards { grid-template-columns: minmax(0, 1fr); }
+  .cards, .cards.six { grid-template-columns: minmax(0, 1fr); }
 }

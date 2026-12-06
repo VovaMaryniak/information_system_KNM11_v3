@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.outages})}"></head>
+<body>
+<header th:replace="~{layout :: header('outages')}"></header>
+<main id="main" class="page">
+    <h1 th:text="#{outages.title}">Збої зв’язку</h1>
+    <p class="lead" th:text="#{outages.lead}"></p>
+
+    <form class="card filters" id="filters" th:attr="aria-label=#{outages.filters}" onsubmit="return false">
+        <div class="filter">
+            <span class="filter-label" id="lblPeriod" th:text="#{period.label}">Період</span>
+            <div id="fPeriod" aria-labelledby="lblPeriod"></div>
+        </div>
+        <label class="filter"><span class="filter-label" th:text="#{outages.filter.region}">Область</span>
+            <select id="fRegion">
+                <option value="" th:text="#{common.allRegions}">Усі області</option>
+                <option value="UA" th:text="#{common.ukraine} + ' (' + #{common.all} + ')'">Україна</option>
+                <option th:each="r : ${regions}" th:value="${r.key}" th:text="${r.nameUk}"></option>
+            </select></label>
+        <label class="filter"><span class="filter-label" th:text="#{outages.filter.provider}">Провайдер</span>
+            <select id="fProvider">
+                <option value="" th:text="#{common.allProviders}">Усі провайдери</option>
+                <option th:each="p : ${providers}" th:value="${p.key}" th:text="${p.nameUk}"></option>
+            </select></label>
+        <label class="filter"><span class="filter-label"><span th:text="#{outages.filter.confidence}">Впевненість</span>
+            <button type="button" class="info" th:attr="data-tip=#{confidence.hint},aria-label=#{common.info}">ⓘ</button></span>
+            <select id="fConfidence">
+                <option value="medium" th:text="#{outages.filter.confidence.medium}"></option>
+                <option value="high" th:text="#{outages.filter.confidence.high}"></option>
+                <option value="all" th:text="#{outages.filter.confidence.all}"></option>
+            </select></label>
+        <label class="filter"><span class="filter-label" th:text="#{outages.filter.state}">Показати</span>
+            <select id="fState">
+                <option value="all" th:text="#{outages.filter.state.all}"></option>
+                <option value="active" th:text="#{outages.filter.state.active}"></option>
+            </select></label>
+        <div class="filter filter-reset">
+            <button type="button" class="btn secondary" id="btnReset" th:text="#{common.resetFilters}">Скинути фільтри</button>
+        </div>
+    </form>
+    <p id="count" class="count" aria-live="polite"></p>
+
+    <section class="card" aria-labelledby="tlTitle">
+        <h2 id="tlTitle"><span th:text="#{outages.timeline.title}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{outages.timeline.hint},aria-label=#{common.info}">ⓘ</button></h2>
+        <div id="timeline"></div>
+    </section>
+
+    <div class="grid-2">
+        <section class="card" aria-labelledby="listTitle">
+            <h2 id="listTitle"><span th:text="#{outages.list.title}"></span> <span class="muted small" th:text="'(' + #{outages.list.sort} + ')'"></span></h2>
+            <ul id="list" class="outage-list"></ul>
+            <p id="listMore"></p>
+        </section>
+        <section class="card" aria-labelledby="hmTitle">
+            <h2 id="hmTitle"><span th:text="#{outages.heatmap.title}"></span>
+                <button type="button" class="info" th:attr="data-tip=#{outages.heatmap.hint},aria-label=#{common.info}">ⓘ</button></h2>
+            <div id="heatmap"></div>
+        </section>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/outages.js}"></script>
+</body>
+</html>

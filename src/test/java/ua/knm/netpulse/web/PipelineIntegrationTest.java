@@ -205,6 +205,13 @@ class PipelineIntegrationTest {
                 .andExpect(content().string(containsString("Карта стану зв’язку")));
         mvc.perform(get("/api/map")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.entities[0].nameLocative").isNotEmpty());
+        mvc.perform(get("/outages")).andExpect(status().isOk()).andExpect(view().name("outages"))
+                .andExpect(content().string(containsString("Скинути фільтри")));
+        mvc.perform(get("/outages/" + id)).andExpect(status().isOk()).andExpect(view().name("outage"));
+        mvc.perform(get("/providers")).andExpect(status().isOk()).andExpect(view().name("ranking"))
+                .andExpect(content().string(containsString("Наскільки стабільні провайдери?")));
+        mvc.perform(get("/regions")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Як працює зв’язок в областях?")));
         mvc.perform(get("/dashboard")).andExpect(status().is3xxRedirection());
         mvc.perform(get("/events/" + id)).andExpect(status().is3xxRedirection());
         mvc.perform(get("/api/overview")).andExpect(status().isOk())

@@ -112,7 +112,7 @@ class HumanFormatterTest {
         assertThat(f.label(HealthStatus.SERIOUS)).isEqualTo("Серйозний збій");
         assertThat(f.label(HealthStatus.DOWN)).isEqualTo("Немає зв’язку");
         assertThat(f.statusForDrop(0.65)).isEqualTo(HealthStatus.SERIOUS);
-        assertThat(f.statusForDrop(0.1)).isEqualTo(HealthStatus.OK);
+        assertThat(f.statusForDrop(0.1)).isEqualTo(HealthStatus.DEGRADED); // збій — не «Норма»
         assertThat(f.statusForDrop(1.0)).isEqualTo(HealthStatus.DOWN);
     }
 

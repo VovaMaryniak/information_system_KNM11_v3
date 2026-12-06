@@ -121,7 +121,9 @@ public class HumanFormatter {
      * @return статус
      */
     public HealthStatus statusForDrop(double depth) {
-        return status(100 * (1 - Math.max(0, Math.min(1, depth))));
+        HealthStatus s = status(100 * (1 - Math.max(0, Math.min(1, depth))));
+        // Виявлений збій не може мати статус «Норма»: щонайменше «Погіршення»
+        return s == HealthStatus.OK ? HealthStatus.DEGRADED : s;
     }
 
     /** @return назва статусу («Норма», «Погіршення», …) */
