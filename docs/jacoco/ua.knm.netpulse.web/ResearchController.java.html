@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ResearchController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.web</a> &gt; <span class="el_source">ResearchController.java</span></div><h1>ResearchController.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import ua.knm.netpulse.config.NetPulseProperties;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * Результати експериментів для сторінки «Для дослідника»: таблиця {@code summary.csv}
+ * і перелік графіків із каталогу результатів (лише читання, лише файли з безпечними іменами).
+ */
+@RestController
+@RequestMapping(&quot;/api/research&quot;)
+@Tag(name = &quot;Research&quot;, description = &quot;Результати експериментів (каталог results/)&quot;)
+public class ResearchController {
+
+<span class="fc" id="L37">    private static final Pattern SAFE_NAME = Pattern.compile(&quot;[A-Za-z0-9_\\-]+\\.(png|csv|md)&quot;);</span>
+
+    private final NetPulseProperties props;
+
+<span class="fc" id="L41">    public ResearchController(NetPulseProperties props) {</span>
+<span class="fc" id="L42">        this.props = props;</span>
+<span class="fc" id="L43">    }</span>
+
+    private Path dir() {
+<span class="fc" id="L46">        return Path.of(props.getUi().getResultsDir());</span>
+    }
+
+    @GetMapping(&quot;/experiments&quot;)
+    @Operation(summary = &quot;Зведена таблиця експериментів (summary.csv) і список файлів результатів&quot;)
+    public Map&lt;String, Object&gt; experiments() throws IOException {
+<span class="fc" id="L52">        Map&lt;String, Object&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L53">        Path summary = dir().resolve(&quot;summary.csv&quot;);</span>
+<span class="fc" id="L54">        out.put(&quot;available&quot;, Files.isRegularFile(summary));</span>
+<span class="fc" id="L55">        List&lt;String&gt; header = List.of();</span>
+<span class="fc" id="L56">        List&lt;List&lt;String&gt;&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">        if (Files.isRegularFile(summary)) {</span>
+<span class="fc" id="L58">            List&lt;String&gt; lines = Files.readAllLines(summary, StandardCharsets.UTF_8).stream()</span>
+<span class="pc bpc" id="L59" title="1 of 2 branches missed.">                    .filter(l -&gt; !l.isBlank()).toList();</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">            if (!lines.isEmpty()) {</span>
+<span class="fc" id="L61">                header = Arrays.asList(lines.get(0).split(&quot;,&quot;, -1));</span>
+<span class="fc" id="L62">                lines.stream().skip(1).forEach(l -&gt; rows.add(Arrays.asList(l.split(&quot;,&quot;, -1))));</span>
+            }
+        }
+<span class="fc" id="L65">        out.put(&quot;header&quot;, header);</span>
+<span class="fc" id="L66">        out.put(&quot;rows&quot;, rows);</span>
+<span class="fc" id="L67">        List&lt;String&gt; files = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">        if (Files.isDirectory(dir())) {</span>
+<span class="fc" id="L69">            try (Stream&lt;Path&gt; s = Files.list(dir())) {</span>
+<span class="fc" id="L70">                s.map(p -&gt; p.getFileName().toString()).filter(n -&gt; SAFE_NAME.matcher(n).matches()).sorted().forEach(files::add);</span>
+            }
+        }
+<span class="fc" id="L73">        out.put(&quot;files&quot;, files);</span>
+<span class="fc" id="L74">        return out;</span>
+    }
+
+    @GetMapping(&quot;/files/{name:.+}&quot;)
+    @Operation(summary = &quot;Файл результатів (PNG, CSV або MD)&quot;)
+    public ResponseEntity&lt;Resource&gt; file(@PathVariable String name) {
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        if (!SAFE_NAME.matcher(name).matches()) {</span>
+<span class="fc" id="L81">            throw new IllegalArgumentException(&quot;Bad file name&quot;);</span>
+        }
+<span class="fc" id="L83">        Path p = dir().resolve(name).normalize();</span>
+<span class="pc bpc" id="L84" title="2 of 4 branches missed.">        if (!p.startsWith(dir().normalize()) || !Files.isRegularFile(p)) {</span>
+<span class="fc" id="L85">            throw new NoSuchElementException(&quot;No such result file: &quot; + name);</span>
+        }
+<span class="nc bnc" id="L87" title="All 2 branches missed.">        MediaType type = name.endsWith(&quot;.png&quot;) ? MediaType.IMAGE_PNG</span>
+<span class="nc bnc" id="L88" title="All 2 branches missed.">                : name.endsWith(&quot;.csv&quot;) ? MediaType.parseMediaType(&quot;text/csv;charset=UTF-8&quot;)</span>
+<span class="nc" id="L89">                : MediaType.parseMediaType(&quot;text/markdown;charset=UTF-8&quot;);</span>
+<span class="nc" id="L90">        return ResponseEntity.ok().contentType(type).body(new FileSystemResource(p));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

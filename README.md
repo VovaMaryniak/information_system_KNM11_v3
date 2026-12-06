@@ -27,7 +27,7 @@ flowchart LR
         DET["detection<br/>threshold · robust-z · CUSUM · STL"]
         FUS["fusion<br/>union · majority · weighted<br/>confidence 0..1"]
         AN["analytics<br/>індекс здоров'я · стійкість<br/>теплова карта · сповіщення"]
-        WEB["web<br/>REST /api/** · Swagger<br/>Thymeleaf /dashboard"]
+        WEB["web<br/>REST /api/** · Swagger<br/>Thymeleaf: 8 сторінок"]
         SCH["scheduler<br/>@Scheduled · backfill · fetch_log"]
         EXP["experiments<br/>CLI · знімки · метрики · XChart"]
     end
@@ -64,7 +64,7 @@ RIPEstat: його API відповідає повільно й іноді по�
 
 Після запуску відкрийте:
 
-- <http://localhost:8083/dashboard> — інтерфейс;
+- <http://localhost:8083/> — інтерфейс (сторінка «Що зараз»);
 - <http://localhost:8083/swagger-ui.html> — документація API;
 - <http://localhost:8083/h2-console> — консоль БД (JDBC URL `jdbc:h2:file:./data/db/netpulse`).
 
@@ -119,16 +119,65 @@ curl -X POST "localhost:8083/api/collect?source=all"
 | AS3326 | Datagroup |
 | AS13188 | Triolan |
 
+## Інтерфейс
+
+Інтерфейс розрахований на людину без технічної підготовки. Усі тексти українською
+(`src/main/resources/messages_uk.properties`), час — київський, технічні терміни
+замінено зрозумілими назвами з поясненням у підказці ⓘ. Технічні дані (UTC, коди
+ISO і AS, сирі значення, метод) видно лише в режимі «Для дослідника».
+
+| Сторінка | Адреса | Що показує |
+|---|---|---|
+| Що зараз | `/` | речення-підсумок, картки (стан України, активні збої, найстабільніший і найпроблемніший провайдер, час оновлення), карта, активні збої; автооновлення кожні 60 с |
+| Карта | `/map?region=&period=&mp=` | карта з програвачем історії; панель області з графіком «Як змінювався зв’язок…?» і списком збоїв |
+| Збої | `/outages?period=&region=&provider=&conf=&state=` | фільтри (зберігаються в адресі), часова шкала, список від найсерйозніших, теплова карта |
+| Окремий збій | `/outages/{id}` | опис одним реченням, картки з підказками, графік, хто і коли помітив, датчики |
+| Провайдери, Області | `/providers`, `/regions` (`?entity=&period=`) | рейтинг за часом без збоїв; клік відкриває графік і збої |
+| Як це працює | `/how-it-works` | джерела, статуси й пороги, як визначається збій, впевненість, обмеження, словник |
+| Для дослідника | `/research` | детектор і злиття, UTC, сирі події й сигнали, порівняння джерел, журнал збору, результати експериментів |
+
+Старі адреси `/dashboard` і `/events/{id}` перенаправляються на нові.
+
+Статус території визначається за індексом стану 0–100. Пороги задаються в
+`application.yml` (`netpulse.ui`):
+
+| Статус | Індекс | Колір та іконка |
+|---|---|---|
+| Норма | 80–100 | зелений ✓ |
+| Погіршення | 50–79 | жовтий ! |
+| Серйозний збій | 20–49 | помаранчевий ▲ |
+| Немає зв’язку | 0–19 | червоний ✕ |
+
+Статус збою визначається за глибиною падіння (індекс = 100 − падіння, %); збій
+щонайменше «Погіршення». Впевненість: висока ≥ 0,7, середня ≥ 0,4, інакше низька.
+Публічні сторінки показують збої із середньою і високою впевненістю
+(`public-min-confidence`).
+
+Усе форматування для людини (тривалості «2 год 10 хв», відмінки «1 година / 2 години /
+5 годин», «−42 % від норми», «12 з 30 датчиків офлайн», відносний час, речення-опис
+збою) зосереджено в класі `ua.knm.netpulse.ui.HumanFormatter` (покрито тестами).
+
+| Ноутбук | Телефон |
+|---|---|
+| ![Що зараз](docs/screenshots/ui-now.png) | ![Що зараз на телефоні](docs/screenshots/ui-mobile-now.png) |
+
+Інші скріншоти: `docs/screenshots/`.
+
 ## REST API
+
+REST API не змінено, лише доповнено. Поруч із сирими полями відповіді мають людські:
+`statusKey`, `statusLabel`, `confidenceLabel`, `durationText`, `whenText`, `dropText`,
+`summaryText` тощо.
 
 | Метод | Шлях | Опис |
 |---|---|---|
+| GET | `/api/overview` | зведення для «Що зараз»: підсумок, статус країни, активні збої, провайдери тижня, попередження про джерела |
 | GET | `/api/status` | стан системи, останні дані за сигналами, стан колекторів |
 | GET | `/api/entities` | сутності: країна, області, провайдери |
 | GET | `/api/probes?region=&asn=&status=` | зонди RIPE Atlas |
 | GET | `/api/signals?entity=&signal=&from=&to=` | часові ряди |
 | GET | `/api/map?at=&detector=&fusion=` | стан для карти: індекс здоров'я, зонди, активні збої |
-| GET | `/api/outages?from=&to=&region=&asn=&detector=&fusion=&minConfidence=` | події відключень |
+| GET | `/api/outages?from=&to=&region=&asn=&entity=&detector=&fusion=&minConfidence=` | події відключень |
 | GET | `/api/outages/{id}` | подія з внесками джерел |
 | GET | `/api/analytics/providers` | рейтинг стійкості провайдерів |
 | GET | `/api/analytics/regions` | статистика областей |
@@ -137,6 +186,7 @@ curl -X POST "localhost:8083/api/collect?source=all"
 | GET | `/api/analytics/health?at=` | індекс здоров'я 0–100 |
 | GET | `/api/alerts?active=` | сповіщення |
 | GET | `/api/fetch-log` | журнал завантажень |
+| GET | `/api/research/experiments`, `/api/research/files/{name}` | результати експериментів із `results/` |
 | GET | `/api/export.csv`, `/api/export.geojson` | експорт подій |
 | POST | `/api/collect?source=all\|ioda\|atlas\|ripe` | ручний запуск збору |
 | POST | `/api/snapshot?days=90` | знімок даних для експериментів |

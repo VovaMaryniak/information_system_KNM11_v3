@@ -28,203 +28,249 @@ import java.util.Map;
 <span class="fc" id="L28">    private final Scheduler scheduler = new Scheduler();</span>
 <span class="fc" id="L29">    private final Detection detection = new Detection();</span>
 <span class="fc" id="L30">    private final Alerts alerts = new Alerts();</span>
+<span class="fc" id="L31">    private final Ui ui = new Ui();</span>
 
     /** Провайдер з довідника. */
-<span class="fc" id="L33">    public static class ProviderConfig {</span>
+<span class="fc" id="L34">    public static class ProviderConfig {</span>
         private int asn;
         private String name;
-<span class="fc" id="L36">        private boolean major = true;</span>
+<span class="fc" id="L37">        private boolean major = true;</span>
 
-<span class="fc" id="L38">        public int getAsn() { return asn; }</span>
-<span class="fc" id="L39">        public void setAsn(int asn) { this.asn = asn; }</span>
-<span class="fc" id="L40">        public String getName() { return name; }</span>
-<span class="fc" id="L41">        public void setName(String name) { this.name = name; }</span>
-<span class="fc" id="L42">        public boolean isMajor() { return major; }</span>
-<span class="nc" id="L43">        public void setMajor(boolean major) { this.major = major; }</span>
+<span class="fc" id="L39">        public int getAsn() { return asn; }</span>
+<span class="fc" id="L40">        public void setAsn(int asn) { this.asn = asn; }</span>
+<span class="fc" id="L41">        public String getName() { return name; }</span>
+<span class="fc" id="L42">        public void setName(String name) { this.name = name; }</span>
+<span class="fc" id="L43">        public boolean isMajor() { return major; }</span>
+<span class="nc" id="L44">        public void setMajor(boolean major) { this.major = major; }</span>
     }
 
     /** Спільні параметри HTTP-клієнта. */
-<span class="fc" id="L47">    public static class Http {</span>
+<span class="fc" id="L48">    public static class Http {</span>
         private String baseUrl;
-<span class="fc" id="L49">        private boolean enabled = true;</span>
-<span class="fc" id="L50">        private Duration connectTimeout = Duration.ofSeconds(10);</span>
-<span class="fc" id="L51">        private Duration readTimeout = Duration.ofSeconds(60);</span>
+<span class="fc" id="L50">        private boolean enabled = true;</span>
+<span class="fc" id="L51">        private Duration connectTimeout = Duration.ofSeconds(10);</span>
+<span class="fc" id="L52">        private Duration readTimeout = Duration.ofSeconds(60);</span>
         /** Мінімальний інтервал між запитами (повага до rate limit). */
-<span class="fc" id="L53">        private Duration minInterval = Duration.ofMillis(300);</span>
-<span class="fc" id="L54">        private int maxAttempts = 4;</span>
-<span class="fc" id="L55">        private Duration backoff = Duration.ofSeconds(2);</span>
+<span class="fc" id="L54">        private Duration minInterval = Duration.ofMillis(300);</span>
+<span class="fc" id="L55">        private int maxAttempts = 4;</span>
+<span class="fc" id="L56">        private Duration backoff = Duration.ofSeconds(2);</span>
 
-<span class="fc" id="L57">        public String getBaseUrl() { return baseUrl; }</span>
-<span class="fc" id="L58">        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }</span>
-<span class="nc" id="L59">        public boolean isEnabled() { return enabled; }</span>
-<span class="nc" id="L60">        public void setEnabled(boolean enabled) { this.enabled = enabled; }</span>
-<span class="fc" id="L61">        public Duration getConnectTimeout() { return connectTimeout; }</span>
-<span class="nc" id="L62">        public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }</span>
-<span class="fc" id="L63">        public Duration getReadTimeout() { return readTimeout; }</span>
-<span class="nc" id="L64">        public void setReadTimeout(Duration readTimeout) { this.readTimeout = readTimeout; }</span>
-<span class="fc" id="L65">        public Duration getMinInterval() { return minInterval; }</span>
-<span class="fc" id="L66">        public void setMinInterval(Duration minInterval) { this.minInterval = minInterval; }</span>
-<span class="fc" id="L67">        public int getMaxAttempts() { return maxAttempts; }</span>
-<span class="fc" id="L68">        public void setMaxAttempts(int maxAttempts) { this.maxAttempts = maxAttempts; }</span>
-<span class="fc" id="L69">        public Duration getBackoff() { return backoff; }</span>
-<span class="fc" id="L70">        public void setBackoff(Duration backoff) { this.backoff = backoff; }</span>
+<span class="fc" id="L58">        public String getBaseUrl() { return baseUrl; }</span>
+<span class="fc" id="L59">        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }</span>
+<span class="nc" id="L60">        public boolean isEnabled() { return enabled; }</span>
+<span class="nc" id="L61">        public void setEnabled(boolean enabled) { this.enabled = enabled; }</span>
+<span class="fc" id="L62">        public Duration getConnectTimeout() { return connectTimeout; }</span>
+<span class="nc" id="L63">        public void setConnectTimeout(Duration connectTimeout) { this.connectTimeout = connectTimeout; }</span>
+<span class="fc" id="L64">        public Duration getReadTimeout() { return readTimeout; }</span>
+<span class="nc" id="L65">        public void setReadTimeout(Duration readTimeout) { this.readTimeout = readTimeout; }</span>
+<span class="fc" id="L66">        public Duration getMinInterval() { return minInterval; }</span>
+<span class="fc" id="L67">        public void setMinInterval(Duration minInterval) { this.minInterval = minInterval; }</span>
+<span class="fc" id="L68">        public int getMaxAttempts() { return maxAttempts; }</span>
+<span class="fc" id="L69">        public void setMaxAttempts(int maxAttempts) { this.maxAttempts = maxAttempts; }</span>
+<span class="fc" id="L70">        public Duration getBackoff() { return backoff; }</span>
+<span class="fc" id="L71">        public void setBackoff(Duration backoff) { this.backoff = backoff; }</span>
     }
 
     /** IODA. */
     public static class Ioda extends Http {
         /** Розмір шматка при завантаженні історії. */
-<span class="fc" id="L76">        private Duration chunk = Duration.ofDays(15);</span>
+<span class="fc" id="L77">        private Duration chunk = Duration.ofDays(15);</span>
         /** Чи збирати сигнали областей. */
-<span class="fc" id="L78">        private boolean regions = true;</span>
+<span class="fc" id="L79">        private boolean regions = true;</span>
 
-<span class="fc" id="L80">        public Ioda() { setBaseUrl(&quot;https://api.ioda.inetintel.cc.gatech.edu/v2&quot;); }</span>
-<span class="fc" id="L81">        public Duration getChunk() { return chunk; }</span>
-<span class="fc" id="L82">        public void setChunk(Duration chunk) { this.chunk = chunk; }</span>
-<span class="fc" id="L83">        public boolean isRegions() { return regions; }</span>
-<span class="fc" id="L84">        public void setRegions(boolean regions) { this.regions = regions; }</span>
+<span class="fc" id="L81">        public Ioda() { setBaseUrl(&quot;https://api.ioda.inetintel.cc.gatech.edu/v2&quot;); }</span>
+<span class="fc" id="L82">        public Duration getChunk() { return chunk; }</span>
+<span class="fc" id="L83">        public void setChunk(Duration chunk) { this.chunk = chunk; }</span>
+<span class="fc" id="L84">        public boolean isRegions() { return regions; }</span>
+<span class="fc" id="L85">        public void setRegions(boolean regions) { this.regions = regions; }</span>
     }
 
     /** RIPE Atlas. */
     public static class Atlas extends Http {
         /** Вбудоване вимірювання історії підключень зондів. */
-<span class="fc" id="L90">        private long connectionMsm = 7000;</span>
+<span class="fc" id="L91">        private long connectionMsm = 7000;</span>
         /** Вбудоване вимірювання ping до k-root (IPv4). */
-<span class="fc" id="L92">        private long pingMsm = 1001;</span>
+<span class="fc" id="L93">        private long pingMsm = 1001;</span>
         /** Глибина історії результатів ping при першому запуску (обсяг даних великий). */
-<span class="fc" id="L94">        private int pingHistoryDays = 3;</span>
+<span class="fc" id="L95">        private int pingHistoryDays = 3;</span>
         /** Кількість зондів в одному запиті результатів. */
-<span class="fc" id="L96">        private int probeBatch = 25;</span>
+<span class="fc" id="L97">        private int probeBatch = 25;</span>
         /** Довжина шматка часу для запиту результатів ping. */
-<span class="fc" id="L98">        private Duration pingChunk = Duration.ofHours(6);</span>
+<span class="fc" id="L99">        private Duration pingChunk = Duration.ofHours(6);</span>
 
-<span class="fc" id="L100">        public Atlas() { setBaseUrl(&quot;https://atlas.ripe.net/api/v2&quot;); }</span>
-<span class="fc" id="L101">        public long getConnectionMsm() { return connectionMsm; }</span>
-<span class="fc" id="L102">        public void setConnectionMsm(long connectionMsm) { this.connectionMsm = connectionMsm; }</span>
-<span class="fc" id="L103">        public long getPingMsm() { return pingMsm; }</span>
-<span class="fc" id="L104">        public void setPingMsm(long pingMsm) { this.pingMsm = pingMsm; }</span>
-<span class="fc" id="L105">        public int getPingHistoryDays() { return pingHistoryDays; }</span>
-<span class="fc" id="L106">        public void setPingHistoryDays(int pingHistoryDays) { this.pingHistoryDays = pingHistoryDays; }</span>
-<span class="fc" id="L107">        public int getProbeBatch() { return probeBatch; }</span>
-<span class="fc" id="L108">        public void setProbeBatch(int probeBatch) { this.probeBatch = probeBatch; }</span>
-<span class="fc" id="L109">        public Duration getPingChunk() { return pingChunk; }</span>
-<span class="fc" id="L110">        public void setPingChunk(Duration pingChunk) { this.pingChunk = pingChunk; }</span>
+<span class="fc" id="L101">        public Atlas() { setBaseUrl(&quot;https://atlas.ripe.net/api/v2&quot;); }</span>
+<span class="fc" id="L102">        public long getConnectionMsm() { return connectionMsm; }</span>
+<span class="fc" id="L103">        public void setConnectionMsm(long connectionMsm) { this.connectionMsm = connectionMsm; }</span>
+<span class="fc" id="L104">        public long getPingMsm() { return pingMsm; }</span>
+<span class="fc" id="L105">        public void setPingMsm(long pingMsm) { this.pingMsm = pingMsm; }</span>
+<span class="fc" id="L106">        public int getPingHistoryDays() { return pingHistoryDays; }</span>
+<span class="fc" id="L107">        public void setPingHistoryDays(int pingHistoryDays) { this.pingHistoryDays = pingHistoryDays; }</span>
+<span class="fc" id="L108">        public int getProbeBatch() { return probeBatch; }</span>
+<span class="fc" id="L109">        public void setProbeBatch(int probeBatch) { this.probeBatch = probeBatch; }</span>
+<span class="fc" id="L110">        public Duration getPingChunk() { return pingChunk; }</span>
+<span class="fc" id="L111">        public void setPingChunk(Duration pingChunk) { this.pingChunk = pingChunk; }</span>
     }
 
     /** RIPEstat. */
     public static class RipeStat extends Http {
         /** Параметр {@code sourceapp}, який просить вказувати RIPE NCC. */
-<span class="fc" id="L116">        private String sourceApp = &quot;ua-netpulse&quot;;</span>
+<span class="fc" id="L117">        private String sourceApp = &quot;ua-netpulse&quot;;</span>
         /** Шматок для bgp-update-activity (10-хв семпли). */
-<span class="fc" id="L118">        private Duration updatesChunk = Duration.ofDays(3);</span>
+<span class="fc" id="L119">        private Duration updatesChunk = Duration.ofDays(3);</span>
         /**
          * Глибина історії bgp-update-activity при backfill, діб. Сигнал не використовується
          * для виявлення, а API на довгих інтервалах часто відповідає 502/тайм-аутом.
          */
-<span class="fc" id="L123">        private int updatesHistoryDays = 7;</span>
+<span class="fc" id="L124">        private int updatesHistoryDays = 7;</span>
         /** Мінімальна кількість full-feed пірів RIS, щоб префікс вважався видимим. */
-<span class="fc" id="L125">        private int minPeers = 10;</span>
+<span class="fc" id="L126">        private int minPeers = 10;</span>
 
-<span class="fc" id="L127">        public RipeStat() { setBaseUrl(&quot;https://stat.ripe.net/data&quot;); }</span>
-<span class="fc" id="L128">        public String getSourceApp() { return sourceApp; }</span>
-<span class="fc" id="L129">        public void setSourceApp(String sourceApp) { this.sourceApp = sourceApp; }</span>
-<span class="fc" id="L130">        public Duration getUpdatesChunk() { return updatesChunk; }</span>
-<span class="nc" id="L131">        public void setUpdatesChunk(Duration updatesChunk) { this.updatesChunk = updatesChunk; }</span>
-<span class="fc" id="L132">        public int getUpdatesHistoryDays() { return updatesHistoryDays; }</span>
-<span class="fc" id="L133">        public void setUpdatesHistoryDays(int updatesHistoryDays) { this.updatesHistoryDays = updatesHistoryDays; }</span>
-<span class="fc" id="L134">        public int getMinPeers() { return minPeers; }</span>
-<span class="nc" id="L135">        public void setMinPeers(int minPeers) { this.minPeers = minPeers; }</span>
+<span class="fc" id="L128">        public RipeStat() { setBaseUrl(&quot;https://stat.ripe.net/data&quot;); }</span>
+<span class="fc" id="L129">        public String getSourceApp() { return sourceApp; }</span>
+<span class="fc" id="L130">        public void setSourceApp(String sourceApp) { this.sourceApp = sourceApp; }</span>
+<span class="fc" id="L131">        public Duration getUpdatesChunk() { return updatesChunk; }</span>
+<span class="nc" id="L132">        public void setUpdatesChunk(Duration updatesChunk) { this.updatesChunk = updatesChunk; }</span>
+<span class="fc" id="L133">        public int getUpdatesHistoryDays() { return updatesHistoryDays; }</span>
+<span class="fc" id="L134">        public void setUpdatesHistoryDays(int updatesHistoryDays) { this.updatesHistoryDays = updatesHistoryDays; }</span>
+<span class="fc" id="L135">        public int getMinPeers() { return minPeers; }</span>
+<span class="nc" id="L136">        public void setMinPeers(int minPeers) { this.minPeers = minPeers; }</span>
     }
 
     /** Розклад. */
-<span class="fc" id="L139">    public static class Scheduler {</span>
-<span class="fc" id="L140">        private boolean enabled = true;</span>
-<span class="fc" id="L141">        private boolean backfill = true;</span>
-<span class="fc" id="L142">        private String iodaCron = &quot;0 */10 * * * *&quot;;</span>
-<span class="fc" id="L143">        private String atlasCron = &quot;0 2/10 * * * *&quot;;</span>
-<span class="fc" id="L144">        private String atlasPingCron = &quot;0 5/30 * * * *&quot;;</span>
-<span class="fc" id="L145">        private String ripestatCron = &quot;0 15/30 * * * *&quot;;</span>
+<span class="fc" id="L140">    public static class Scheduler {</span>
+<span class="fc" id="L141">        private boolean enabled = true;</span>
+<span class="fc" id="L142">        private boolean backfill = true;</span>
+<span class="fc" id="L143">        private String iodaCron = &quot;0 */10 * * * *&quot;;</span>
+<span class="fc" id="L144">        private String atlasCron = &quot;0 2/10 * * * *&quot;;</span>
+<span class="fc" id="L145">        private String atlasPingCron = &quot;0 5/30 * * * *&quot;;</span>
+<span class="fc" id="L146">        private String ripestatCron = &quot;0 15/30 * * * *&quot;;</span>
         /** Перекриття вікна інкрементального збору (дані джерел доїжджають із запізненням). */
-<span class="fc" id="L147">        private Duration overlap = Duration.ofHours(3);</span>
+<span class="fc" id="L148">        private Duration overlap = Duration.ofHours(3);</span>
 
-<span class="nc" id="L149">        public boolean isEnabled() { return enabled; }</span>
-<span class="fc" id="L150">        public void setEnabled(boolean enabled) { this.enabled = enabled; }</span>
-<span class="nc" id="L151">        public boolean isBackfill() { return backfill; }</span>
-<span class="fc" id="L152">        public void setBackfill(boolean backfill) { this.backfill = backfill; }</span>
-<span class="nc" id="L153">        public String getIodaCron() { return iodaCron; }</span>
-<span class="fc" id="L154">        public void setIodaCron(String iodaCron) { this.iodaCron = iodaCron; }</span>
-<span class="nc" id="L155">        public String getAtlasCron() { return atlasCron; }</span>
-<span class="fc" id="L156">        public void setAtlasCron(String atlasCron) { this.atlasCron = atlasCron; }</span>
-<span class="nc" id="L157">        public String getAtlasPingCron() { return atlasPingCron; }</span>
-<span class="fc" id="L158">        public void setAtlasPingCron(String atlasPingCron) { this.atlasPingCron = atlasPingCron; }</span>
-<span class="nc" id="L159">        public String getRipestatCron() { return ripestatCron; }</span>
-<span class="fc" id="L160">        public void setRipestatCron(String ripestatCron) { this.ripestatCron = ripestatCron; }</span>
-<span class="nc" id="L161">        public Duration getOverlap() { return overlap; }</span>
-<span class="fc" id="L162">        public void setOverlap(Duration overlap) { this.overlap = overlap; }</span>
+<span class="nc" id="L150">        public boolean isEnabled() { return enabled; }</span>
+<span class="fc" id="L151">        public void setEnabled(boolean enabled) { this.enabled = enabled; }</span>
+<span class="nc" id="L152">        public boolean isBackfill() { return backfill; }</span>
+<span class="fc" id="L153">        public void setBackfill(boolean backfill) { this.backfill = backfill; }</span>
+<span class="nc" id="L154">        public String getIodaCron() { return iodaCron; }</span>
+<span class="fc" id="L155">        public void setIodaCron(String iodaCron) { this.iodaCron = iodaCron; }</span>
+<span class="nc" id="L156">        public String getAtlasCron() { return atlasCron; }</span>
+<span class="fc" id="L157">        public void setAtlasCron(String atlasCron) { this.atlasCron = atlasCron; }</span>
+<span class="nc" id="L158">        public String getAtlasPingCron() { return atlasPingCron; }</span>
+<span class="fc" id="L159">        public void setAtlasPingCron(String atlasPingCron) { this.atlasPingCron = atlasPingCron; }</span>
+<span class="nc" id="L160">        public String getRipestatCron() { return ripestatCron; }</span>
+<span class="fc" id="L161">        public void setRipestatCron(String ripestatCron) { this.ripestatCron = ripestatCron; }</span>
+<span class="nc" id="L162">        public Duration getOverlap() { return overlap; }</span>
+<span class="fc" id="L163">        public void setOverlap(Duration overlap) { this.overlap = overlap; }</span>
     }
 
     /** Виявлення та злиття. */
-<span class="fc" id="L166">    public static class Detection {</span>
+<span class="fc" id="L167">    public static class Detection {</span>
         /** Детектор за замовчуванням для інтерфейсу. */
-<span class="fc" id="L168">        private String defaultDetector = &quot;robust-z&quot;;</span>
+<span class="fc" id="L169">        private String defaultDetector = &quot;robust-z&quot;;</span>
         /** Стратегія злиття за замовчуванням для інтерфейсу. */
-<span class="fc" id="L170">        private String defaultFusion = &quot;majority&quot;;</span>
+<span class="fc" id="L171">        private String defaultFusion = &quot;majority&quot;;</span>
         /** Скільки останніх днів перераховувати після кожного збору. */
-<span class="fc" id="L172">        private int recomputeDays = 2;</span>
+<span class="fc" id="L173">        private int recomputeDays = 2;</span>
         /** Допуск часу при злитті подій. */
-<span class="fc" id="L174">        private Duration tolerance = Duration.ofMinutes(30);</span>
+<span class="fc" id="L175">        private Duration tolerance = Duration.ofMinutes(30);</span>
         /** Мінімальний IoU для злиття (альтернатива допуску). */
-<span class="fc" id="L176">        private double minIou = 0.1;</span>
+<span class="fc" id="L177">        private double minIou = 0.1;</span>
         /** Ваги джерел для зваженого злиття (історична точність). */
-<span class="fc" id="L178">        private Map&lt;String, Double&gt; sourceWeights = new LinkedHashMap&lt;&gt;(Map.of(&quot;IODA&quot;, 0.8, &quot;ATLAS&quot;, 0.55, &quot;RIPESTAT&quot;, 0.7));</span>
+<span class="fc" id="L179">        private Map&lt;String, Double&gt; sourceWeights = new LinkedHashMap&lt;&gt;(Map.of(&quot;IODA&quot;, 0.8, &quot;ATLAS&quot;, 0.55, &quot;RIPESTAT&quot;, 0.7));</span>
         /** Поріг зваженого злиття. */
-<span class="fc" id="L180">        private double weightedThreshold = 0.75;</span>
+<span class="fc" id="L181">        private double weightedThreshold = 0.75;</span>
         /** Параметри детекторів, напр. {@code threshold.k=0.7}. */
-<span class="fc" id="L182">        private Map&lt;String, Double&gt; params = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L183">        private Map&lt;String, Double&gt; params = new LinkedHashMap&lt;&gt;();</span>
 
-<span class="fc" id="L184">        public String getDefaultDetector() { return defaultDetector; }</span>
-<span class="fc" id="L185">        public void setDefaultDetector(String defaultDetector) { this.defaultDetector = defaultDetector; }</span>
-<span class="fc" id="L186">        public String getDefaultFusion() { return defaultFusion; }</span>
-<span class="fc" id="L187">        public void setDefaultFusion(String defaultFusion) { this.defaultFusion = defaultFusion; }</span>
-<span class="nc" id="L188">        public int getRecomputeDays() { return recomputeDays; }</span>
-<span class="fc" id="L189">        public void setRecomputeDays(int recomputeDays) { this.recomputeDays = recomputeDays; }</span>
-<span class="fc" id="L190">        public Duration getTolerance() { return tolerance; }</span>
-<span class="fc" id="L191">        public void setTolerance(Duration tolerance) { this.tolerance = tolerance; }</span>
-<span class="fc" id="L192">        public double getMinIou() { return minIou; }</span>
-<span class="nc" id="L193">        public void setMinIou(double minIou) { this.minIou = minIou; }</span>
-<span class="fc" id="L194">        public Map&lt;String, Double&gt; getSourceWeights() { return sourceWeights; }</span>
-<span class="fc" id="L195">        public void setSourceWeights(Map&lt;String, Double&gt; sourceWeights) { this.sourceWeights = sourceWeights; }</span>
-<span class="fc" id="L196">        public double getWeightedThreshold() { return weightedThreshold; }</span>
-<span class="fc" id="L197">        public void setWeightedThreshold(double weightedThreshold) { this.weightedThreshold = weightedThreshold; }</span>
-<span class="fc" id="L198">        public Map&lt;String, Double&gt; getParams() { return params; }</span>
-<span class="nc" id="L199">        public void setParams(Map&lt;String, Double&gt; params) { this.params = params; }</span>
+<span class="fc" id="L185">        public String getDefaultDetector() { return defaultDetector; }</span>
+<span class="fc" id="L186">        public void setDefaultDetector(String defaultDetector) { this.defaultDetector = defaultDetector; }</span>
+<span class="fc" id="L187">        public String getDefaultFusion() { return defaultFusion; }</span>
+<span class="fc" id="L188">        public void setDefaultFusion(String defaultFusion) { this.defaultFusion = defaultFusion; }</span>
+<span class="nc" id="L189">        public int getRecomputeDays() { return recomputeDays; }</span>
+<span class="fc" id="L190">        public void setRecomputeDays(int recomputeDays) { this.recomputeDays = recomputeDays; }</span>
+<span class="fc" id="L191">        public Duration getTolerance() { return tolerance; }</span>
+<span class="fc" id="L192">        public void setTolerance(Duration tolerance) { this.tolerance = tolerance; }</span>
+<span class="fc" id="L193">        public double getMinIou() { return minIou; }</span>
+<span class="nc" id="L194">        public void setMinIou(double minIou) { this.minIou = minIou; }</span>
+<span class="fc" id="L195">        public Map&lt;String, Double&gt; getSourceWeights() { return sourceWeights; }</span>
+<span class="fc" id="L196">        public void setSourceWeights(Map&lt;String, Double&gt; sourceWeights) { this.sourceWeights = sourceWeights; }</span>
+<span class="fc" id="L197">        public double getWeightedThreshold() { return weightedThreshold; }</span>
+<span class="fc" id="L198">        public void setWeightedThreshold(double weightedThreshold) { this.weightedThreshold = weightedThreshold; }</span>
+<span class="fc" id="L199">        public Map&lt;String, Double&gt; getParams() { return params; }</span>
+<span class="nc" id="L200">        public void setParams(Map&lt;String, Double&gt; params) { this.params = params; }</span>
     }
 
     /** Сповіщення. */
-<span class="fc" id="L203">    public static class Alerts {</span>
+<span class="fc" id="L204">    public static class Alerts {</span>
         /** Мінімальна глибина падіння (0.3 = 30%). */
-<span class="fc" id="L205">        private double minDepth = 0.3;</span>
+<span class="fc" id="L206">        private double minDepth = 0.3;</span>
         /** Мінімальна достовірність. */
-<span class="fc" id="L207">        private double minConfidence = 0.6;</span>
+<span class="fc" id="L208">        private double minConfidence = 0.6;</span>
 
-<span class="fc" id="L209">        public double getMinDepth() { return minDepth; }</span>
-<span class="fc" id="L210">        public void setMinDepth(double minDepth) { this.minDepth = minDepth; }</span>
-<span class="fc" id="L211">        public double getMinConfidence() { return minConfidence; }</span>
-<span class="fc" id="L212">        public void setMinConfidence(double minConfidence) { this.minConfidence = minConfidence; }</span>
+<span class="fc" id="L210">        public double getMinDepth() { return minDepth; }</span>
+<span class="fc" id="L211">        public void setMinDepth(double minDepth) { this.minDepth = minDepth; }</span>
+<span class="fc" id="L212">        public double getMinConfidence() { return minConfidence; }</span>
+<span class="fc" id="L213">        public void setMinConfidence(double minConfidence) { this.minConfidence = minConfidence; }</span>
     }
 
-<span class="fc" id="L215">    public String getCountry() { return country; }</span>
-<span class="fc" id="L216">    public void setCountry(String country) { this.country = country; }</span>
-<span class="fc" id="L217">    public Duration getGrid() { return grid; }</span>
-<span class="fc" id="L218">    public void setGrid(Duration grid) { this.grid = grid; }</span>
-<span class="nc" id="L219">    public int getHistoryDays() { return historyDays; }</span>
-<span class="fc" id="L220">    public void setHistoryDays(int historyDays) { this.historyDays = historyDays; }</span>
-<span class="fc" id="L221">    public List&lt;ProviderConfig&gt; getProviders() { return providers; }</span>
-<span class="fc" id="L222">    public void setProviders(List&lt;ProviderConfig&gt; providers) { this.providers = providers; }</span>
-<span class="fc" id="L223">    public Ioda getIoda() { return ioda; }</span>
-<span class="fc" id="L224">    public Atlas getAtlas() { return atlas; }</span>
-<span class="fc" id="L225">    public RipeStat getRipestat() { return ripestat; }</span>
-<span class="fc" id="L226">    public Scheduler getScheduler() { return scheduler; }</span>
-<span class="fc" id="L227">    public Detection getDetection() { return detection; }</span>
-<span class="fc" id="L228">    public Alerts getAlerts() { return alerts; }</span>
+    /**
+     * Налаштування інтерфейсу для звичайного користувача: пороги статусів
+     * і рівнів впевненості, автооновлення.
+     */
+<span class="fc" id="L220">    public static class Ui {</span>
+        /** Індекс від цього значення — «Норма». */
+<span class="fc" id="L222">        private double statusOk = 80;</span>
+        /** Індекс від цього значення — «Погіршення». */
+<span class="fc" id="L224">        private double statusDegraded = 50;</span>
+        /** Індекс від цього значення — «Серйозний збій»; нижче — «Немає зв’язку». */
+<span class="fc" id="L226">        private double statusSerious = 20;</span>
+        /** Впевненість від цього значення — «Висока». */
+<span class="fc" id="L228">        private double confidenceHigh = 0.7;</span>
+        /** Впевненість від цього значення — «Середня»; нижче — «Низька». */
+<span class="fc" id="L230">        private double confidenceMedium = 0.4;</span>
+        /** Мінімальна впевненість збою, щоб показувати його на сторінці «Що зараз». */
+<span class="fc" id="L232">        private double publicMinConfidence = 0.4;</span>
+        /** Період автооновлення сторінки «Що зараз», с. */
+<span class="fc" id="L234">        private int autoRefreshSeconds = 60;</span>
+        /** Часовий пояс для відображення часу. */
+<span class="fc" id="L236">        private String zone = &quot;Europe/Kyiv&quot;;</span>
+        /** Каталог із результатами експериментів, які показує сторінка «Для дослідника». */
+<span class="fc" id="L238">        private String resultsDir = &quot;results&quot;;</span>
+
+<span class="fc" id="L240">        public double getStatusOk() { return statusOk; }</span>
+<span class="fc" id="L241">        public void setStatusOk(double statusOk) { this.statusOk = statusOk; }</span>
+<span class="fc" id="L242">        public double getStatusDegraded() { return statusDegraded; }</span>
+<span class="fc" id="L243">        public void setStatusDegraded(double statusDegraded) { this.statusDegraded = statusDegraded; }</span>
+<span class="fc" id="L244">        public double getStatusSerious() { return statusSerious; }</span>
+<span class="fc" id="L245">        public void setStatusSerious(double statusSerious) { this.statusSerious = statusSerious; }</span>
+<span class="fc" id="L246">        public double getConfidenceHigh() { return confidenceHigh; }</span>
+<span class="fc" id="L247">        public void setConfidenceHigh(double confidenceHigh) { this.confidenceHigh = confidenceHigh; }</span>
+<span class="fc" id="L248">        public double getConfidenceMedium() { return confidenceMedium; }</span>
+<span class="fc" id="L249">        public void setConfidenceMedium(double confidenceMedium) { this.confidenceMedium = confidenceMedium; }</span>
+<span class="fc" id="L250">        public double getPublicMinConfidence() { return publicMinConfidence; }</span>
+<span class="fc" id="L251">        public void setPublicMinConfidence(double publicMinConfidence) { this.publicMinConfidence = publicMinConfidence; }</span>
+<span class="fc" id="L252">        public int getAutoRefreshSeconds() { return autoRefreshSeconds; }</span>
+<span class="fc" id="L253">        public void setAutoRefreshSeconds(int autoRefreshSeconds) { this.autoRefreshSeconds = autoRefreshSeconds; }</span>
+<span class="fc" id="L254">        public String getZone() { return zone; }</span>
+<span class="fc" id="L255">        public void setZone(String zone) { this.zone = zone; }</span>
+<span class="fc" id="L256">        public String getResultsDir() { return resultsDir; }</span>
+<span class="fc" id="L257">        public void setResultsDir(String resultsDir) { this.resultsDir = resultsDir; }</span>
+    }
+
+<span class="fc" id="L260">    public String getCountry() { return country; }</span>
+<span class="fc" id="L261">    public void setCountry(String country) { this.country = country; }</span>
+<span class="fc" id="L262">    public Duration getGrid() { return grid; }</span>
+<span class="fc" id="L263">    public void setGrid(Duration grid) { this.grid = grid; }</span>
+<span class="nc" id="L264">    public int getHistoryDays() { return historyDays; }</span>
+<span class="fc" id="L265">    public void setHistoryDays(int historyDays) { this.historyDays = historyDays; }</span>
+<span class="fc" id="L266">    public List&lt;ProviderConfig&gt; getProviders() { return providers; }</span>
+<span class="fc" id="L267">    public void setProviders(List&lt;ProviderConfig&gt; providers) { this.providers = providers; }</span>
+<span class="fc" id="L268">    public Ioda getIoda() { return ioda; }</span>
+<span class="fc" id="L269">    public Atlas getAtlas() { return atlas; }</span>
+<span class="fc" id="L270">    public RipeStat getRipestat() { return ripestat; }</span>
+<span class="fc" id="L271">    public Scheduler getScheduler() { return scheduler; }</span>
+<span class="fc" id="L272">    public Detection getDetection() { return detection; }</span>
+<span class="fc" id="L273">    public Alerts getAlerts() { return alerts; }</span>
+<span class="fc" id="L274">    public Ui getUi() { return ui; }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

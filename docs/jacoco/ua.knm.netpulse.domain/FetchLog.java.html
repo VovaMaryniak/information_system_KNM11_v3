@@ -75,7 +75,7 @@ public class FetchLog {
 <span class="fc" id="L75">        this.requests = requests;</span>
 <span class="fc" id="L76">        this.records = records;</span>
 <span class="fc" id="L77">        this.finishedAt = Instant.now();</span>
-<span class="pc bpc" id="L78" title="1 of 2 branches missed.">        this.message = message == null ? null : message.substring(0, Math.min(message.length(), 1990));</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        this.message = message == null ? null : message.substring(0, Math.min(message.length(), 1990));</span>
 <span class="fc" id="L79">    }</span>
 
 <span class="nc" id="L81">    public Long getId() { return id; }</span>
@@ -84,7 +84,7 @@ public class FetchLog {
 <span class="nc" id="L84">    public Instant getWindowFrom() { return windowFrom; }</span>
 <span class="nc" id="L85">    public Instant getWindowTo() { return windowTo; }</span>
 <span class="nc" id="L86">    public Instant getStartedAt() { return startedAt; }</span>
-<span class="nc" id="L87">    public Instant getFinishedAt() { return finishedAt; }</span>
+<span class="fc" id="L87">    public Instant getFinishedAt() { return finishedAt; }</span>
 <span class="fc" id="L88">    public String getStatus() { return status; }</span>
 <span class="nc" id="L89">    public int getRequests() { return requests; }</span>
 <span class="nc" id="L90">    public int getRecords() { return records; }</span>

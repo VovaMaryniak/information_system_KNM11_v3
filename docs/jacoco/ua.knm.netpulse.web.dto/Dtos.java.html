@@ -2,7 +2,11 @@
 
 import ua.knm.netpulse.domain.EventContribution;
 import ua.knm.netpulse.domain.OutageEvent;
+import ua.knm.netpulse.domain.EntityType;
 import ua.knm.netpulse.domain.Probe;
+import ua.knm.netpulse.ui.ConfidenceLevel;
+import ua.knm.netpulse.ui.HealthStatus;
+import ua.knm.netpulse.ui.HumanFormatter;
 
 import java.time.Instant;
 import java.util.List;
@@ -10,71 +14,118 @@ import java.util.Map;
 
 /**
  * DTO REST API (Java records).
+ * &lt;p&gt;
+ * Сирі значення (глибина 0..1, достовірність, UTC, коди) не змінюються; поруч додано
+ * людські поля для інтерфейсу ({@code statusLabel}, {@code summaryText}, {@code durationText}…),
+ * сформовані {@link HumanFormatter}.
  */
 public final class Dtos {
 
     private Dtos() {
     }
 
-    /** Зонд Atlas. */
-<span class="fc" id="L20">    public record ProbeDto(long id, Integer asn, String region, Double lat, Double lon, String status,</span>
-                           Instant statusSince, Instant lastConnected, String description, boolean online) {
+    /** Зонд (датчик) Atlas; {@code providerName} і {@code regionName} — людські назви. */
+<span class="fc" id="L28">    public record ProbeDto(long id, Integer asn, String region, Double lat, Double lon, String status,</span>
+                           Instant statusSince, Instant lastConnected, String description, boolean online,
+                           String providerName, String regionName) {
         public static ProbeDto of(Probe p) {
-<span class="fc" id="L23">            return new ProbeDto(p.getId(), p.getAsn(), p.getRegionKey(), p.getLat(), p.getLon(), p.getStatus(),</span>
-<span class="fc" id="L24">                    p.getStatusSince(), p.getLastConnected(), p.getDescription(), p.isOnline());</span>
+<span class="nc" id="L32">            return of(p, null, null);</span>
+        }
+
+        public static ProbeDto of(Probe p, String providerName, String regionName) {
+<span class="fc" id="L36">            return new ProbeDto(p.getId(), p.getAsn(), p.getRegionKey(), p.getLat(), p.getLon(), p.getStatus(),</span>
+<span class="fc" id="L37">                    p.getStatusSince(), p.getLastConnected(), p.getDescription(), p.isOnline(), providerName, regionName);</span>
         }
     }
 
     /** Точка ряду. */
-<span class="fc" id="L29">    public record PointDto(Instant ts, Double value, Double normalized, boolean filled) {</span>
+<span class="fc" id="L42">    public record PointDto(Instant ts, Double value, Double normalized, boolean filled) {</span>
     }
 
-    /** Часовий ряд. */
-<span class="fc" id="L33">    public record SeriesDto(String entity, String signal, String source, String label, List&lt;PointDto&gt; points) {</span>
+    /**
+     * Часовий ряд. {@code label} — технічна назва, {@code name} і {@code hint} — для користувача.
+     */
+<span class="fc" id="L48">    public record SeriesDto(String entity, String signal, String source, String label, List&lt;PointDto&gt; points,</span>
+                            String name, String hint, String sourceName) {
     }
 
     /** Внесок джерела в подію. */
-<span class="fc" id="L37">    public record ContributionDto(String source, String signal, String entity, Instant start, Instant end, double depth,</span>
-                                  long delayMinutes) {
-        public static ContributionDto of(EventContribution c) {
-<span class="fc" id="L40">            return new ContributionDto(c.getSource().name(), c.getSignal(), c.getEntityKey(), c.getStart(), c.getEnd(),</span>
-<span class="fc" id="L41">                    c.getDepth(), c.getDelayMinutes());</span>
+<span class="fc" id="L53">    public record ContributionDto(String source, String signal, String entity, Instant start, Instant end, double depth,</span>
+                                  long delayMinutes, String sourceName, String signalName, String rangeText,
+                                  String delayText, String dropText) {
+        public static ContributionDto of(EventContribution c, HumanFormatter h) {
+<span class="fc" id="L57">            return new ContributionDto(c.getSource().name(), c.getSignal(), c.getEntityKey(), c.getStart(), c.getEnd(),</span>
+<span class="fc" id="L58">                    c.getDepth(), c.getDelayMinutes(), h.sourceName(c.getSource()), h.signalName(c.getSignal()),</span>
+<span class="fc" id="L59">                    h.range(c.getStart(), c.getEnd()),</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                    c.getDelayMinutes() == 0 ? h.msg(&quot;event.sources.first&quot;)</span>
+<span class="pc" id="L61">                            : h.msg(&quot;event.sources.later&quot;, h.duration(c.getDelayMinutes())),</span>
+<span class="fc" id="L62">                    h.dropFromNormal(c.getDepth()));</span>
         }
     }
 
-    /** Узгоджена подія (короткий вигляд). */
-<span class="fc" id="L46">    public record OutageDto(long id, String entity, String entityName, Instant start, Instant end, long durationMinutes,</span>
+    /**
+     * Узгоджена подія (збій зв’язку). Перші 15 полів — сирі дані, далі — людські підписи:
+     * статус за глибиною падіння, рівень впевненості, тексти часу й тривалості, опис одним реченням.
+     */
+<span class="fc" id="L70">    public record OutageDto(long id, String entity, String entityName, Instant start, Instant end, long durationMinutes,</span>
                             double depth, double confidence, int sources, int signals, String firstSource,
-                            int probesOffline, String detector, String fusion, String relatedEntities) {
-        public static OutageDto of(OutageEvent o, String name) {
-<span class="fc" id="L50">            return new OutageDto(o.getId(), o.getEntityKey(), name, o.getStart(), o.getEnd(), o.durationMinutes(),</span>
-<span class="fc" id="L51">                    o.getDepth(), o.getConfidence(), o.getSourceCount(), o.getSignalCount(),</span>
-<span class="pc bpc" id="L52" title="1 of 2 branches missed.">                    o.getFirstSource() == null ? null : o.getFirstSource().name(), o.getProbesOffline(),</span>
-<span class="fc" id="L53">                    o.getDetector(), o.getFusion(), o.getRelatedEntities());</span>
+                            int probesOffline, String detector, String fusion, String relatedEntities,
+                            String entityType, String statusKey, String statusLabel, int severity,
+                            String confidenceKey, String confidenceLabel, String confidenceHint, boolean ongoing,
+                            String whenText, String startText, String durationText, String dropText,
+                            String firstSourceName, String summaryText, String entityLocative) {
+
+        /**
+         * @param o          подія
+         * @param name       назва сутності
+         * @param h          форматер
+         * @param latestData момент найсвіжіших даних (для ознаки «триває»)
+         * @return DTO
+         */
+        public static OutageDto of(OutageEvent o, String name, HumanFormatter h, Instant latestData) {
+<span class="fc" id="L86">            HealthStatus st = h.statusForDrop(o.getDepth());</span>
+<span class="fc" id="L87">            ConfidenceLevel cl = h.confidence(o.getConfidence());</span>
+<span class="fc" id="L88">            boolean ongoing = h.isOngoing(o.getEnd(), latestData);</span>
+<span class="fc" id="L89">            return new OutageDto(o.getId(), o.getEntityKey(), name, o.getStart(), o.getEnd(), o.durationMinutes(),</span>
+<span class="fc" id="L90">                    o.getDepth(), o.getConfidence(), o.getSourceCount(), o.getSignalCount(),</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">                    o.getFirstSource() == null ? null : o.getFirstSource().name(), o.getProbesOffline(),</span>
+<span class="fc" id="L92">                    o.getDetector(), o.getFusion(), o.getRelatedEntities(),</span>
+<span class="fc" id="L93">                    EntityType.ofKey(o.getEntityKey()).name(), st.key(), h.label(st), st.severity(),</span>
+<span class="fc" id="L94">                    cl.key(), h.label(cl), h.confidenceHint(o.getConfidence()), ongoing,</span>
+<span class="fc" id="L95">                    h.range(o.getStart(), o.getEnd()), h.relative(o.getStart()),</span>
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">                    ongoing ? h.duration(o.getStart(), h.now()) : h.duration(o.durationMinutes()),</span>
+<span class="fc" id="L97">                    h.dropFromNormal(o.getDepth()),</span>
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">                    o.getFirstSource() == null ? null : h.sourceName(o.getFirstSource()),</span>
+<span class="fc" id="L99">                    h.outageSummary(name, o.getStart(), o.getEnd(), o.getDepth(), o.getSourceCount(),</span>
+<span class="fc" id="L100">                            o.getProbesOffline(), ongoing), h.locative(o.getEntityKey(), name));</span>
         }
     }
 
     /** Детальна подія з внесками, зондами та рядами. */
-<span class="fc" id="L58">    public record OutageDetailDto(OutageDto event, List&lt;ContributionDto&gt; contributions, List&lt;ProbeDto&gt; offlineProbes,</span>
+<span class="fc" id="L105">    public record OutageDetailDto(OutageDto event, List&lt;ContributionDto&gt; contributions, List&lt;ProbeDto&gt; offlineProbes,</span>
                                   List&lt;SeriesDto&gt; series) {
     }
 
-    /** Стан сутності на карті. */
-<span class="fc" id="L63">    public record EntityStateDto(String key, String type, String name, Double health, Map&lt;String, Double&gt; signals,</span>
-                                 Instant latest, Double lat, Double lon) {
+    /**
+     * Стан сутності на карті. {@code signals} — сирі відношення до норми за сигналами;
+     * {@code statusLabel} і {@code mainCause} — для людини.
+     */
+<span class="fc" id="L113">    public record EntityStateDto(String key, String type, String name, Double health, Map&lt;String, Double&gt; signals,</span>
+                                 Instant latest, Double lat, Double lon, String statusKey, String statusLabel,
+                                 String mainCause, String latestText, String nameLocative) {
     }
 
     /** Знімок стану мережі (для «програвача» історії). */
-<span class="fc" id="L68">    public record MapStateDto(Instant at, List&lt;EntityStateDto&gt; entities, List&lt;ProbeStateDto&gt; probes,</span>
+<span class="fc" id="L119">    public record MapStateDto(Instant at, List&lt;EntityStateDto&gt; entities, List&lt;ProbeStateDto&gt; probes,</span>
                               List&lt;OutageDto&gt; activeOutages) {
     }
 
     /** Стан зонда в момент часу. */
-<span class="fc" id="L73">    public record ProbeStateDto(long id, Double lat, Double lon, String region, Integer asn, Boolean online) {</span>
+<span class="fc" id="L124">    public record ProbeStateDto(long id, Double lat, Double lon, String region, Integer asn, Boolean online) {</span>
     }
 
     /** Результат ручного запуску збору. */
-<span class="nc" id="L77">    public record CollectResponse(String status, List&lt;String&gt; collectors, String mode, String message) {</span>
+<span class="nc" id="L128">    public record CollectResponse(String status, List&lt;String&gt; collectors, String mode, String message) {</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

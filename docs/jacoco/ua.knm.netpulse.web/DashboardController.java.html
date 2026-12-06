@@ -4,51 +4,94 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import ua.knm.netpulse.config.NetPulseProperties;
 import ua.knm.netpulse.detection.DetectorFactory;
 import ua.knm.netpulse.domain.EntityType;
 import ua.knm.netpulse.fusion.FusionFactory;
+import ua.knm.netpulse.domain.MonitoredEntity;
 import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.ui.HumanFormatter;
+
+import java.text.Collator;
+import java.util.Comparator;
 
 /**
- * Сторінки інтерфейсу (Thymeleaf + Leaflet + Chart.js).
+ * Сторінки інтерфейсу (Thymeleaf + Leaflet + Chart.js): «Що зараз», «Карта», «Збої», сторінка
+ * збою, «Провайдери», «Області», «Як це працює», «Для дослідника». Старі адреси
+ * ({@code /dashboard}, {@code /events/{id}}) перенаправляються на нові.
  */
 @Controller
 public class DashboardController {
 
     private final EntityRegistry registry;
-    private final NetPulseProperties props;
 
-<span class="fc" id="L22">    public DashboardController(EntityRegistry registry, NetPulseProperties props) {</span>
-<span class="fc" id="L23">        this.registry = registry;</span>
-<span class="fc" id="L24">        this.props = props;</span>
-<span class="fc" id="L25">    }</span>
+<span class="fc" id="L27">    public DashboardController(EntityRegistry registry) {</span>
+<span class="fc" id="L28">        this.registry = registry;</span>
+<span class="fc" id="L29">    }</span>
 
     @GetMapping(&quot;/&quot;)
-    public String index() {
-<span class="fc" id="L29">        return &quot;redirect:/dashboard&quot;;</span>
+    public String now(Model model) {
+<span class="fc" id="L33">        return page(model, &quot;now&quot;);</span>
+    }
+
+    @GetMapping(&quot;/map&quot;)
+    public String map(Model model) {
+<span class="fc" id="L38">        return page(model, &quot;map&quot;);</span>
+    }
+
+    @GetMapping(&quot;/outages&quot;)
+    public String outages(Model model) {
+<span class="fc" id="L43">        return page(model, &quot;outages&quot;);</span>
+    }
+
+    @GetMapping(&quot;/outages/{id}&quot;)
+    public String outage(@PathVariable long id, Model model) {
+<span class="fc" id="L48">        model.addAttribute(&quot;eventId&quot;, id);</span>
+<span class="fc" id="L49">        return page(model, &quot;outage&quot;);</span>
+    }
+
+    @GetMapping(&quot;/providers&quot;)
+    public String providers(Model model) {
+<span class="fc" id="L54">        model.addAttribute(&quot;rankingType&quot;, &quot;providers&quot;);</span>
+<span class="fc" id="L55">        return page(model, &quot;ranking&quot;);</span>
+    }
+
+    @GetMapping(&quot;/regions&quot;)
+    public String regions(Model model) {
+<span class="fc" id="L60">        model.addAttribute(&quot;rankingType&quot;, &quot;regions&quot;);</span>
+<span class="fc" id="L61">        return page(model, &quot;ranking&quot;);</span>
+    }
+
+    @GetMapping(&quot;/how-it-works&quot;)
+    public String how(Model model) {
+<span class="fc" id="L66">        model.addAttribute(&quot;signals&quot;, java.util.Arrays.stream(ua.knm.netpulse.domain.SignalType.values())</span>
+<span class="fc" id="L67">                .map(st -&gt; java.util.Map.of(&quot;key&quot;, st.key(), &quot;source&quot;, st.source().name())).toList());</span>
+<span class="fc" id="L68">        return page(model, &quot;how&quot;);</span>
+    }
+
+    @GetMapping(&quot;/research&quot;)
+    public String research(Model model) {
+<span class="fc" id="L73">        model.addAttribute(&quot;detectors&quot;, DetectorFactory.ALL);</span>
+<span class="fc" id="L74">        model.addAttribute(&quot;fusions&quot;, FusionFactory.ALL);</span>
+<span class="fc" id="L75">        model.addAttribute(&quot;entities&quot;, registry.all());</span>
+<span class="fc" id="L76">        return page(model, &quot;research&quot;);</span>
     }
 
     @GetMapping(&quot;/dashboard&quot;)
-    public String dashboard(Model model) {
-<span class="fc" id="L34">        common(model);</span>
-<span class="fc" id="L35">        return &quot;dashboard&quot;;</span>
+    public String legacyDashboard() {
+<span class="fc" id="L81">        return &quot;redirect:/&quot;;</span>
     }
 
     @GetMapping(&quot;/events/{id}&quot;)
-    public String event(@PathVariable long id, Model model) {
-<span class="fc" id="L40">        common(model);</span>
-<span class="fc" id="L41">        model.addAttribute(&quot;eventId&quot;, id);</span>
-<span class="fc" id="L42">        return &quot;event&quot;;</span>
+    public String legacyEvent(@PathVariable long id) {
+<span class="fc" id="L86">        return &quot;redirect:/outages/&quot; + id;</span>
     }
 
-    private void common(Model model) {
-<span class="fc" id="L46">        model.addAttribute(&quot;regions&quot;, registry.byType(EntityType.REGION));</span>
-<span class="fc" id="L47">        model.addAttribute(&quot;providers&quot;, registry.byType(EntityType.ASN));</span>
-<span class="fc" id="L48">        model.addAttribute(&quot;detectors&quot;, DetectorFactory.ALL);</span>
-<span class="fc" id="L49">        model.addAttribute(&quot;fusions&quot;, FusionFactory.ALL);</span>
-<span class="fc" id="L50">        model.addAttribute(&quot;defaultDetector&quot;, props.getDetection().getDefaultDetector());</span>
-<span class="fc" id="L51">        model.addAttribute(&quot;defaultFusion&quot;, props.getDetection().getDefaultFusion());</span>
-<span class="fc" id="L52">    }</span>
+    private String page(Model model, String view) {
+<span class="fc" id="L90">        Collator uk = Collator.getInstance(HumanFormatter.UK);</span>
+<span class="fc" id="L91">        model.addAttribute(&quot;regions&quot;, registry.byType(EntityType.REGION).stream()</span>
+<span class="fc" id="L92">                .sorted(Comparator.comparing(MonitoredEntity::getNameUk, uk)).toList());</span>
+<span class="fc" id="L93">        model.addAttribute(&quot;providers&quot;, registry.byType(EntityType.ASN));</span>
+<span class="fc" id="L94">        return view;</span>
+    }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

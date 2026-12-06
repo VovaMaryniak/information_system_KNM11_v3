@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OverviewService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.analytics</a> &gt; <span class="el_source">OverviewService.java</span></div><h1>OverviewService.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.analytics;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.EntityType;
+import ua.knm.netpulse.domain.FetchLog;
+import ua.knm.netpulse.domain.MonitoredEntity;
+import ua.knm.netpulse.domain.Source;
+import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.repository.FetchLogRepository;
+import ua.knm.netpulse.repository.OutageEventRepository;
+import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.ui.HealthStatus;
+import ua.knm.netpulse.ui.HumanFormatter;
+import ua.knm.netpulse.web.dto.Dtos;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Зведення для сторінки «Що зараз»: речення-підсумок, картки (стан України, активні збої,
+ * найстабільніший і найпроблемніший провайдер за тиждень, час оновлення), активні збої
+ * від найсерйозніших і попередження про недоступні джерела. Один запит — уся сторінка.
+ */
+@Service
+public class OverviewService {
+
+    /** Картка загального стану. */
+<span class="fc" id="L36">    public record StatusCard(String statusKey, String statusLabel, String statusHint, Double index, String indexText) {</span>
+    }
+
+    /** Картка провайдера. */
+<span class="fc" id="L40">    public record ProviderCard(String key, String name, String statusKey, String statusLabel, double availabilityPct,</span>
+                               String availabilityText, int outages, String outagesText, String downtimeText) {
+    }
+
+    /** Попередження про джерело даних. */
+<span class="fc" id="L45">    public record SourceWarning(String source, String sourceName, String text, Instant lastData) {</span>
+    }
+
+    /** Відповідь для сторінки «Що зараз». */
+<span class="fc" id="L49">    public record Overview(Instant generatedAt, String summaryText, String problemsText, int regionsOk,</span>
+                           int regionsWithData, StatusCard country, int activeOutages, String activeText,
+                           ProviderCard bestProvider, ProviderCard worstProvider, Instant lastUpdate,
+                           String lastUpdateText, String lastUpdateExact, List&lt;Dtos.OutageDto&gt; active,
+                           List&lt;SourceWarning&gt; warnings) {
+    }
+
+    /** Колектор → джерело, сигнал «останніх даних», допустима давність успішного запуску. */
+<span class="fc" id="L57">    private record CollectorInfo(Source source, String signal, Duration maxAge) {</span>
+    }
+
+<span class="fc" id="L60">    private static final Map&lt;String, CollectorInfo&gt; COLLECTORS = new LinkedHashMap&lt;&gt;();</span>
+
+    static {
+<span class="fc" id="L63">        COLLECTORS.put(&quot;ioda&quot;, new CollectorInfo(Source.IODA, &quot;ioda.bgp&quot;, Duration.ofHours(1)));</span>
+<span class="fc" id="L64">        COLLECTORS.put(&quot;atlas&quot;, new CollectorInfo(Source.ATLAS, &quot;atlas.online&quot;, Duration.ofHours(1)));</span>
+<span class="fc" id="L65">        COLLECTORS.put(&quot;atlas-ping&quot;, new CollectorInfo(Source.ATLAS, &quot;atlas.online&quot;, Duration.ofHours(2)));</span>
+<span class="fc" id="L66">        COLLECTORS.put(&quot;ripestat&quot;, new CollectorInfo(Source.RIPESTAT, &quot;ripe.prefixes&quot;, Duration.ofHours(3)));</span>
+<span class="fc" id="L67">    }</span>
+
+    private final HealthIndexService health;
+    private final OutageAnalyticsService analytics;
+    private final OutageEventRepository outages;
+    private final NetworkViewService view;
+    private final EntityRegistry registry;
+    private final FetchLogRepository fetchLog;
+    private final SignalStore store;
+    private final NetPulseProperties props;
+    private final HumanFormatter human;
+
+    public OverviewService(HealthIndexService health, OutageAnalyticsService analytics, OutageEventRepository outages,
+                           NetworkViewService view, EntityRegistry registry, FetchLogRepository fetchLog,
+<span class="fc" id="L81">                           SignalStore store, NetPulseProperties props, HumanFormatter human) {</span>
+<span class="fc" id="L82">        this.health = health;</span>
+<span class="fc" id="L83">        this.analytics = analytics;</span>
+<span class="fc" id="L84">        this.outages = outages;</span>
+<span class="fc" id="L85">        this.view = view;</span>
+<span class="fc" id="L86">        this.registry = registry;</span>
+<span class="fc" id="L87">        this.fetchLog = fetchLog;</span>
+<span class="fc" id="L88">        this.store = store;</span>
+<span class="fc" id="L89">        this.props = props;</span>
+<span class="fc" id="L90">        this.human = human;</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * @return зведення на поточний момент
+     */
+    @Transactional(readOnly = true)
+    public Overview overview() {
+<span class="fc" id="L98">        Instant now = human.now();</span>
+<span class="fc" id="L99">        String det = props.getDetection().getDefaultDetector();</span>
+<span class="fc" id="L100">        String fus = props.getDetection().getDefaultFusion();</span>
+<span class="fc" id="L101">        double minConf = props.getUi().getPublicMinConfidence();</span>
+<span class="fc" id="L102">        Map&lt;String, HealthIndexService.Health&gt; h = health.compute(null);</span>
+
+        // області: скільки в нормі, де проблеми
+<span class="fc" id="L105">        int withData = 0;</span>
+<span class="fc" id="L106">        int ok = 0;</span>
+<span class="fc" id="L107">        List&lt;MonitoredEntity&gt; problems = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        for (MonitoredEntity e : registry.byType(EntityType.REGION)) {</span>
+<span class="fc" id="L109">            HealthStatus st = human.status(index(h, e.getKey()));</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (st == HealthStatus.NO_DATA) {</span>
+<span class="fc" id="L111">                continue;</span>
+            }
+<span class="fc" id="L113">            withData++;</span>
+<span class="pc bpc" id="L114" title="1 of 2 branches missed.">            if (st == HealthStatus.OK) {</span>
+<span class="fc" id="L115">                ok++;</span>
+            } else {
+<span class="nc" id="L117">                problems.add(e);</span>
+            }
+<span class="fc" id="L119">        }</span>
+<span class="pc" id="L120">        problems.sort(Comparator.comparingDouble((MonitoredEntity e) -&gt; index(h, e.getKey())).thenComparing(MonitoredEntity::getKey));</span>
+        String summary;
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">        if (withData == 0) {</span>
+<span class="nc" id="L123">            summary = human.msg(&quot;now.summary.noData&quot;);</span>
+<span class="pc bpc" id="L124" title="1 of 2 branches missed.">        } else if (ok == withData) {</span>
+<span class="fc" id="L125">            summary = human.msg(&quot;now.summary.allOk&quot;, withData);</span>
+        } else {
+<span class="nc" id="L127">            summary = human.msg(&quot;now.summary.partial&quot;, ok, withData, human.plural(withData, &quot;region.gen&quot;));</span>
+        }
+<span class="pc bpc" id="L129" title="1 of 2 branches missed.">        String problemsText = problems.isEmpty() ? null : human.msg(&quot;now.summary.problems&quot;,</span>
+<span class="nc" id="L130">                String.join(&quot;, &quot;, problems.stream().map(e -&gt; human.shortName(e.getKey(), e.getNameUk())).toList()));</span>
+
+        // Україна загалом
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        Double uaIndex = h.containsKey(props.getCountry()) ? h.get(props.getCountry()).index() : null;</span>
+<span class="fc" id="L134">        HealthStatus uaSt = human.status(uaIndex);</span>
+<span class="fc" id="L135">        StatusCard country = new StatusCard(uaSt.key(), human.label(uaSt), human.msg(&quot;status.&quot; + uaSt.key() + &quot;.hint&quot;),</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">                uaIndex, uaIndex == null ? null : human.msg(&quot;value.index&quot;, Math.round(uaIndex)));</span>
+
+        // активні збої
+<span class="fc" id="L139">        Instant latest = store.latestTs();</span>
+<span class="fc" id="L140">        List&lt;Dtos.OutageDto&gt; active = outages.search(det, fus, now.minus(Duration.ofDays(7)), now, minConf).stream()</span>
+<span class="fc" id="L141">                .filter(o -&gt; human.isOngoing(o.getEnd(), latest))</span>
+<span class="pc" id="L142">                .map(o -&gt; view.outageDto(o, latest))</span>
+<span class="fc" id="L143">                .sorted(Comparator.comparingInt(Dtos.OutageDto::severity).reversed()</span>
+<span class="fc" id="L144">                        .thenComparing(Comparator.comparingDouble(Dtos.OutageDto::depth).reversed())</span>
+<span class="fc" id="L145">                        .thenComparing(Comparator.comparingDouble(Dtos.OutageDto::confidence).reversed()))</span>
+<span class="fc" id="L146">                .toList();</span>
+
+        // провайдери за тиждень
+<span class="fc" id="L149">        List&lt;OutageAnalyticsService.EntityStats&gt; prov = analytics.entityStats(EntityType.ASN, det, fus,</span>
+<span class="fc" id="L150">                now.minus(Duration.ofDays(7)), now, minConf);</span>
+<span class="fc" id="L151">        ProviderCard best = prov.stream()</span>
+<span class="fc" id="L152">                .max(Comparator.comparingDouble(OutageAnalyticsService.EntityStats::availabilityPct)</span>
+<span class="fc" id="L153">                        .thenComparing(Comparator.comparingInt(OutageAnalyticsService.EntityStats::outages).reversed()))</span>
+<span class="fc" id="L154">                .map(this::card).orElse(null);</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        ProviderCard worst = prov.stream().filter(s -&gt; s.outages() &gt; 0)</span>
+<span class="fc" id="L156">                .min(Comparator.comparingDouble(OutageAnalyticsService.EntityStats::availabilityPct))</span>
+<span class="fc" id="L157">                .map(this::card).orElse(null);</span>
+
+        // останнє оновлення
+<span class="fc" id="L160">        Instant lastUpdate = COLLECTORS.keySet().stream()</span>
+<span class="fc" id="L161">                .map(c -&gt; fetchLog.findFirstByCollectorAndStatusOrderByStartedAtDesc(c, FetchLog.Status.OK.name()))</span>
+<span class="pc bnc" id="L162" title="All 2 branches missed.">                .flatMap(Optional::stream).map(FetchLog::getFinishedAt).filter(x -&gt; x != null)</span>
+<span class="fc" id="L163">                .max(Comparator.naturalOrder()).orElse(latest);</span>
+
+<span class="fc" id="L165">        return new Overview(now, summary, problemsText, ok, withData, country, active.size(),</span>
+<span class="pc bpc" id="L166" title="1 of 2 branches missed.">                active.isEmpty() ? human.msg(&quot;now.card.active.none&quot;) : human.count(active.size(), &quot;outage&quot;),</span>
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">                best, worst, lastUpdate, lastUpdate == null ? &quot;—&quot; : human.relative(lastUpdate),</span>
+<span class="pc bpc" id="L168" title="1 of 2 branches missed.">                lastUpdate == null ? &quot;—&quot; : human.dateTime(lastUpdate), active, warnings(now));</span>
+    }
+
+    private static double index(Map&lt;String, HealthIndexService.Health&gt; h, String key) {
+<span class="fc" id="L172">        HealthIndexService.Health x = h.get(key);</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        return x == null ? Double.NaN : x.index();</span>
+    }
+
+    private ProviderCard card(OutageAnalyticsService.EntityStats s) {
+<span class="fc" id="L177">        return new ProviderCard(s.entityKey(), s.name(), s.statusKey(), s.statusLabel(), s.availabilityPct(),</span>
+<span class="fc" id="L178">                s.availabilityText(), s.outages(), s.outagesText(), s.downtimeText());</span>
+    }
+
+    /**
+     * Попередження: останній запуск колектора завершився помилкою або успішних запусків давно не було.
+     *
+     * @param now поточний момент
+     * @return по одному попередженню на джерело
+     */
+    List&lt;SourceWarning&gt; warnings(Instant now) {
+<span class="fc" id="L188">        Map&lt;Source, SourceWarning&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L189">        COLLECTORS.forEach((name, info) -&gt; {</span>
+<span class="fc" id="L190">            Optional&lt;FetchLog&gt; last = fetchLog.findFirstByCollectorOrderByStartedAtDesc(name);</span>
+<span class="fc bfc" id="L191" title="All 4 branches covered.">            if (last.isEmpty() || FetchLog.Status.RUNNING.name().equals(last.get().getStatus())) {</span>
+<span class="fc" id="L192">                return;</span>
+            }
+<span class="fc" id="L194">            Optional&lt;FetchLog&gt; lastOk = fetchLog.findFirstByCollectorAndStatusOrderByStartedAtDesc(name, FetchLog.Status.OK.name());</span>
+<span class="fc" id="L195">            boolean failed = FetchLog.Status.FAILED.name().equals(last.get().getStatus());</span>
+<span class="pc bpc" id="L196" title="1 of 4 branches missed.">            boolean stale = lastOk.isEmpty() || lastOk.get().getFinishedAt() == null</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">                    || lastOk.get().getFinishedAt().isBefore(now.minus(info.maxAge()));</span>
+<span class="fc bfc" id="L198" title="All 6 branches covered.">            if ((failed || stale) &amp;&amp; !out.containsKey(info.source())) {</span>
+<span class="fc" id="L199">                Instant lastData = store.latestTs(info.signal());</span>
+<span class="fc" id="L200">                String src = human.sourceName(info.source());</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">                String text = lastData == null ? human.msg(&quot;source.unavailableNoData&quot;, src)</span>
+<span class="fc" id="L202">                        : human.msg(&quot;source.unavailable&quot;, src, human.dateTime(lastData));</span>
+<span class="fc" id="L203">                out.put(info.source(), new SourceWarning(info.source().name(), src, text, lastData));</span>
+            }
+<span class="fc" id="L205">        });</span>
+<span class="fc" id="L206">        return new ArrayList&lt;&gt;(out.values());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

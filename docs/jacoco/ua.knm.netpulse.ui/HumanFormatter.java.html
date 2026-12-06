@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HumanFormatter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.ui</a> &gt; <span class="el_source">HumanFormatter.java</span></div><h1>HumanFormatter.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.ui;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
+import org.springframework.stereotype.Component;
+import ua.knm.netpulse.config.NetPulseProperties;
+import ua.knm.netpulse.domain.EntityType;
+import ua.knm.netpulse.domain.Source;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Єдине місце, де технічні значення перетворюються на зрозумілий текст: статуси, рівні
+ * впевненості, відсотки від норми, тривалості з правильними відмінками, час у Києві,
+ * відносний час, назви сигналів і джерел, однореченнєвий опис збою.
+ * &lt;p&gt;
+ * Усі слова беруться з {@code messages_uk.properties}; тут лише правила: пороги,
+ * округлення, вибір форми множини, місцевий відмінок назв територій.
+ */
+@Component
+public class HumanFormatter {
+
+    /** Українська локаль. */
+<span class="fc" id="L32">    public static final Locale UK = Locale.forLanguageTag(&quot;uk&quot;);</span>
+
+<span class="fc" id="L34">    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern(&quot;d MMMM&quot;, UK);</span>
+<span class="fc" id="L35">    private static final DateTimeFormatter DAY_MONTH_YEAR = DateTimeFormatter.ofPattern(&quot;d MMMM yyyy&quot;, UK);</span>
+<span class="fc" id="L36">    private static final DateTimeFormatter HOUR_MINUTE = DateTimeFormatter.ofPattern(&quot;HH:mm&quot;, UK);</span>
+
+    /** Місцевий відмінок для назв, які не відмінюються за загальним правилом. */
+<span class="fc" id="L39">    private static final Map&lt;String, String&gt; LOCATIVE = Map.of(</span>
+            &quot;UA&quot;, &quot;Україні&quot;,
+            &quot;UA-30&quot;, &quot;Києві&quot;,
+            &quot;UA-40&quot;, &quot;Севастополі&quot;,
+            &quot;UA-43&quot;, &quot;Автономній Республіці Крим&quot;);
+    /** Короткі назви для переліків («Проблеми: Харківська, Київ»). */
+<span class="fc" id="L45">    private static final Map&lt;String, String&gt; SHORT = Map.of(</span>
+            &quot;UA-30&quot;, &quot;Київ&quot;,
+            &quot;UA-40&quot;, &quot;Севастополь&quot;,
+            &quot;UA-43&quot;, &quot;Крим&quot;);
+
+    private final MessageSource messages;
+    private final NetPulseProperties.Ui ui;
+    private final ZoneId zone;
+    private final Clock clock;
+
+    @Autowired
+    public HumanFormatter(MessageSource messages, NetPulseProperties props) {
+<span class="fc" id="L57">        this(messages, props, Clock.systemUTC());</span>
+<span class="fc" id="L58">    }</span>
+
+    /**
+     * @param messages джерело текстів
+     * @param props    налаштування (пороги, часовий пояс)
+     * @param clock    годинник (для тестів)
+     */
+<span class="fc" id="L65">    public HumanFormatter(MessageSource messages, NetPulseProperties props, Clock clock) {</span>
+<span class="fc" id="L66">        this.messages = messages;</span>
+<span class="fc" id="L67">        this.ui = props.getUi();</span>
+<span class="fc" id="L68">        this.zone = ZoneId.of(ui.getZone());</span>
+<span class="fc" id="L69">        this.clock = clock;</span>
+<span class="fc" id="L70">    }</span>
+
+    /** @return часовий пояс відображення */
+    public ZoneId zone() {
+<span class="nc" id="L74">        return zone;</span>
+    }
+
+    /** @return поточний момент за годинником форматера */
+    public Instant now() {
+<span class="fc" id="L79">        return clock.instant();</span>
+    }
+
+    /**
+     * Текст повідомлення з {@code messages_uk.properties}.
+     *
+     * @param key  ключ
+     * @param args аргументи для {0}, {1}, …
+     * @return текст (або сам ключ, якщо його немає)
+     */
+    public String msg(String key, Object... args) {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        return messages.getMessage(key, args.length == 0 ? null : args, key, UK);</span>
+    }
+
+    // ------------------------------------------------------------------ статуси
+
+    /**
+     * Статус за індексом стану 0–100.
+     *
+     * @param index індекс (null або NaN — немає даних)
+     * @return статус
+     */
+    public HealthStatus status(Double index) {
+<span class="fc bfc" id="L102" title="All 4 branches covered.">        if (index == null || index.isNaN()) {</span>
+<span class="fc" id="L103">            return HealthStatus.NO_DATA;</span>
+        }
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (index &gt;= ui.getStatusOk()) {</span>
+<span class="fc" id="L106">            return HealthStatus.OK;</span>
+        }
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        if (index &gt;= ui.getStatusDegraded()) {</span>
+<span class="fc" id="L109">            return HealthStatus.DEGRADED;</span>
+        }
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (index &gt;= ui.getStatusSerious()) {</span>
+<span class="fc" id="L112">            return HealthStatus.SERIOUS;</span>
+        }
+<span class="fc" id="L114">        return HealthStatus.DOWN;</span>
+    }
+
+    /**
+     * Статус за глибиною падіння: падіння на 65 % відповідає індексу 35.
+     *
+     * @param depth глибина 0..1
+     * @return статус
+     */
+    public HealthStatus statusForDrop(double depth) {
+<span class="fc" id="L124">        HealthStatus s = status(100 * (1 - Math.max(0, Math.min(1, depth))));</span>
+        // Виявлений збій не може мати статус «Норма»: щонайменше «Погіршення»
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        return s == HealthStatus.OK ? HealthStatus.DEGRADED : s;</span>
+    }
+
+    /** @return назва статусу («Норма», «Погіршення», …) */
+    public String label(HealthStatus s) {
+<span class="fc" id="L131">        return msg(s.messageKey());</span>
+    }
+
+    /**
+     * Рівень впевненості.
+     *
+     * @param confidence 0..1
+     * @return рівень
+     */
+    public ConfidenceLevel confidence(double confidence) {
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        if (confidence &gt;= ui.getConfidenceHigh()) {</span>
+<span class="fc" id="L142">            return ConfidenceLevel.HIGH;</span>
+        }
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (confidence &gt;= ui.getConfidenceMedium()) {</span>
+<span class="fc" id="L145">            return ConfidenceLevel.MEDIUM;</span>
+        }
+<span class="fc" id="L147">        return ConfidenceLevel.LOW;</span>
+    }
+
+    /** @return назва рівня («Висока», «Середня», «Низька») */
+    public String label(ConfidenceLevel l) {
+<span class="fc" id="L152">        return msg(l.messageKey());</span>
+    }
+
+    /** @return підказка з відсотком впевненості */
+    public String confidenceHint(double confidence) {
+<span class="fc" id="L157">        return msg(&quot;confidence.hint&quot;, Math.round(confidence * 100));</span>
+    }
+
+    // ------------------------------------------------------------------ множина
+
+    /**
+     * Форма множини української мови: 0 — «1 година», 1 — «2 години», 2 — «5 годин».
+     *
+     * @param n число
+     * @return індекс форми
+     */
+    public static int pluralForm(long n) {
+<span class="fc" id="L169">        long a = Math.abs(n);</span>
+<span class="fc" id="L170">        long m10 = a % 10;</span>
+<span class="fc" id="L171">        long m100 = a % 100;</span>
+<span class="fc bfc" id="L172" title="All 4 branches covered.">        if (m10 == 1 &amp;&amp; m100 != 11) {</span>
+<span class="fc" id="L173">            return 0;</span>
+        }
+<span class="fc bfc" id="L175" title="All 8 branches covered.">        if (m10 &gt;= 2 &amp;&amp; m10 &lt;= 4 &amp;&amp; (m100 &lt; 12 || m100 &gt; 14)) {</span>
+<span class="fc" id="L176">            return 1;</span>
+        }
+<span class="fc" id="L178">        return 2;</span>
+    }
+
+    /**
+     * Слово в потрібній формі.
+     *
+     * @param n   число
+     * @param key ключ без префікса {@code plural.} (наприклад, {@code hour})
+     * @return «година», «години» або «годин»
+     */
+    public String plural(long n, String key) {
+<span class="fc" id="L189">        String[] forms = msg(&quot;plural.&quot; + key).split(&quot;,&quot;);</span>
+<span class="fc" id="L190">        return forms[Math.min(pluralForm(n), forms.length - 1)].trim();</span>
+    }
+
+    /** @return число зі словом: «5 годин», «21 датчик» */
+    public String count(long n, String key) {
+<span class="fc" id="L195">        return n + &quot; &quot; + plural(n, key);</span>
+    }
+
+    // ------------------------------------------------------------------ тривалість
+
+    /**
+     * Коротка тривалість: «45 хв», «1 год 25 хв», «2 доби 3 год».
+     *
+     * @param minutes хвилини
+     * @return текст
+     */
+    public String duration(long minutes) {
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (minutes &lt; 1) {</span>
+<span class="fc" id="L208">            return msg(&quot;duration.lessThanMinute&quot;);</span>
+        }
+<span class="fc" id="L210">        long d = minutes / 1440;</span>
+<span class="fc" id="L211">        long h = minutes % 1440 / 60;</span>
+<span class="fc" id="L212">        long m = minutes % 60;</span>
+<span class="fc" id="L213">        String hs = msg(&quot;unit.hour.short&quot;);</span>
+<span class="fc" id="L214">        String ms = msg(&quot;unit.min.short&quot;);</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (d &gt; 0) {</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">            return h &gt; 0 ? count(d, &quot;day&quot;) + &quot; &quot; + h + &quot; &quot; + hs : count(d, &quot;day&quot;);</span>
+        }
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        if (h &gt; 0) {</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">            return m &gt; 0 ? h + &quot; &quot; + hs + &quot; &quot; + m + &quot; &quot; + ms : h + &quot; &quot; + hs;</span>
+        }
+<span class="fc" id="L221">        return m + &quot; &quot; + ms;</span>
+    }
+
+    /** @return тривалість між моментами */
+    public String duration(Instant from, Instant to) {
+<span class="fc" id="L226">        return duration(Math.max(0, Duration.between(from, to).toMinutes()));</span>
+    }
+
+    /**
+     * Тривалість повними словами: «1 година 25 хвилин», «2 доби 3 години».
+     *
+     * @param minutes хвилини
+     * @return текст
+     */
+    public String durationWords(long minutes) {
+<span class="pc bpc" id="L236" title="1 of 2 branches missed.">        if (minutes &lt; 1) {</span>
+<span class="nc" id="L237">            return msg(&quot;duration.lessThanMinute&quot;);</span>
+        }
+<span class="fc" id="L239">        long d = minutes / 1440;</span>
+<span class="fc" id="L240">        long h = minutes % 1440 / 60;</span>
+<span class="fc" id="L241">        long m = minutes % 60;</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (d &gt; 0) {</span>
+<span class="pc bpc" id="L243" title="1 of 2 branches missed.">            return h &gt; 0 ? count(d, &quot;day&quot;) + &quot; &quot; + count(h, &quot;hour&quot;) : count(d, &quot;day&quot;);</span>
+        }
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (h &gt; 0) {</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">            return m &gt; 0 ? count(h, &quot;hour&quot;) + &quot; &quot; + count(m, &quot;minute&quot;) : count(h, &quot;hour&quot;);</span>
+        }
+<span class="fc" id="L248">        return count(m, &quot;minute&quot;);</span>
+    }
+
+    // ------------------------------------------------------------------ час
+
+    /** @return «6 грудня, 14:35» (рік додається, якщо не поточний) */
+    public String dateTime(Instant t) {
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (t == null) {</span>
+<span class="fc" id="L256">            return &quot;—&quot;;</span>
+        }
+<span class="fc" id="L258">        ZonedDateTime z = t.atZone(zone);</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        String date = z.getYear() == now().atZone(zone).getYear() ? DAY_MONTH.format(z) : DAY_MONTH_YEAR.format(z);</span>
+<span class="fc" id="L260">        return msg(&quot;time.dateTime&quot;, date, HOUR_MINUTE.format(z));</span>
+    }
+
+    /** @return «14:35» за київським часом */
+    public String time(Instant t) {
+<span class="pc bpc" id="L265" title="1 of 2 branches missed.">        return t == null ? &quot;—&quot; : HOUR_MINUTE.format(t.atZone(zone));</span>
+    }
+
+    /** @return «6 грудня» */
+    public String date(Instant t) {
+<span class="nc bnc" id="L270" title="All 2 branches missed.">        return t == null ? &quot;—&quot; : DAY_MONTH.format(t.atZone(zone));</span>
+    }
+
+    private LocalDate day(Instant t) {
+<span class="fc" id="L274">        return t.atZone(zone).toLocalDate();</span>
+    }
+
+    /**
+     * Відносний час: «щойно», «12 хв тому», «2 год тому», «сьогодні, 08:10», «вчора, 14:35»,
+     * далі — повна дата.
+     *
+     * @param t момент
+     * @return текст
+     */
+    public String relative(Instant t) {
+<span class="pc bpc" id="L285" title="1 of 2 branches missed.">        if (t == null) {</span>
+<span class="nc" id="L286">            return &quot;—&quot;;</span>
+        }
+<span class="fc" id="L288">        Instant now = now();</span>
+<span class="fc" id="L289">        Duration d = Duration.between(t, now);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (d.toSeconds() &lt; 60) {</span>
+<span class="fc" id="L291">            return msg(&quot;time.justNow&quot;);</span>
+        }
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (d.toMinutes() &lt; 60) {</span>
+<span class="fc" id="L294">            return msg(&quot;time.minutesAgo&quot;, d.toMinutes());</span>
+        }
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        if (d.toHours() &lt; 6) {</span>
+<span class="fc" id="L297">            return msg(&quot;time.hoursAgo&quot;, d.toHours());</span>
+        }
+<span class="fc" id="L299">        LocalDate today = day(now);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        if (day(t).equals(today)) {</span>
+<span class="fc" id="L301">            return msg(&quot;time.today&quot;, time(t));</span>
+        }
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        if (day(t).equals(today.minusDays(1))) {</span>
+<span class="fc" id="L304">            return msg(&quot;time.yesterday&quot;, time(t));</span>
+        }
+<span class="fc" id="L306">        return dateTime(t);</span>
+    }
+
+    /**
+     * Інтервал: «6 грудня, 14:10 – 16:35» або «6 грудня, 22:00 – 7 грудня, 02:00».
+     *
+     * @return текст
+     */
+    public String range(Instant from, Instant to) {
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        String b = day(from).equals(day(to)) ? time(to) : dateTime(to);</span>
+<span class="fc" id="L316">        return msg(&quot;time.range&quot;, dateTime(from), b);</span>
+    }
+
+    // ------------------------------------------------------------------ значення
+
+    /** @return «42 %» (округлено до цілого) */
+    public String percent(double value) {
+<span class="fc" id="L323">        return msg(&quot;unit.percent&quot;, Math.round(value));</span>
+    }
+
+    /**
+     * Падіння як відсоток від норми.
+     *
+     * @param depth глибина 0..1
+     * @return «−42 % від норми» або «у межах норми»
+     */
+    public String dropFromNormal(double depth) {
+<span class="fc" id="L333">        long p = Math.round(depth * 100);</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        return p &lt; 1 ? msg(&quot;value.normal&quot;) : msg(&quot;value.dropFromNormal&quot;, p);</span>
+    }
+
+    /** @return «64 % від норми» для відношення до звичайного рівня (1.0 — норма) */
+    public String ofNormal(double ratio) {
+<span class="fc" id="L339">        return msg(&quot;value.ofNormal&quot;, Math.round(ratio * 100));</span>
+    }
+
+    /** @return «12 з 30 датчиків офлайн» */
+    public String sensorsOffline(int offline, int total) {
+<span class="fc" id="L344">        return msg(&quot;value.sensorsOffline&quot;, offline, total, plural(total, &quot;sensor.gen&quot;));</span>
+    }
+
+    /** @return «99,4 % часу без збоїв» */
+    public String availability(double pct) {
+<span class="fc" id="L349">        return msg(&quot;value.availability&quot;, String.format(UK, &quot;%.1f&quot;, Math.floor(pct * 10) / 10));</span>
+    }
+
+    // ------------------------------------------------------------------ назви
+
+    /** @return людська назва сигналу («Доступність мережі зі світу») */
+    public String signalName(String signalKey) {
+<span class="fc" id="L356">        return msg(&quot;signal.&quot; + signalKey);</span>
+    }
+
+    /** @return пояснення сигналу */
+    public String signalHint(String signalKey) {
+<span class="fc" id="L361">        return msg(&quot;signal.&quot; + signalKey + &quot;.hint&quot;);</span>
+    }
+
+    /** @return людська назва джерела */
+    public String sourceName(Source s) {
+<span class="fc" id="L366">        return msg(&quot;source.&quot; + s.name());</span>
+    }
+
+    /**
+     * Місцевий відмінок із прийменником: «в Україні», «у Харківській області», «у Києві»,
+     * «у мережі «Київстар»».
+     *
+     * @param key  ключ сутності
+     * @param name назва
+     * @return текст
+     */
+    public String locative(String key, String name) {
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        if (EntityType.ofKey(key) == EntityType.ASN) {</span>
+<span class="fc" id="L379">            return msg(&quot;ranking.chart.provider&quot;, name);</span>
+        }
+<span class="fc" id="L381">        String loc = LOCATIVE.get(key);</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (loc == null) {</span>
+<span class="pc bpc" id="L383" title="1 of 2 branches missed.">            loc = name.endsWith(&quot;ка область&quot;) ? name.substring(0, name.length() - &quot;ка область&quot;.length()) + &quot;кій області&quot; : name;</span>
+        }
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        return (startsWithVowel(loc) ? &quot;в &quot; : &quot;у &quot;) + loc;</span>
+    }
+
+    private static boolean startsWithVowel(String s) {
+<span class="pc bpc" id="L389" title="1 of 4 branches missed.">        return !s.isEmpty() &amp;&amp; &quot;АЕЄИІЇОУЮЯаеєиіїоуюя&quot;.indexOf(s.charAt(0)) &gt;= 0;</span>
+    }
+
+    /** @return коротка назва для переліків: «Харківська», «Київ», «Крим» */
+    public String shortName(String key, String name) {
+<span class="fc" id="L394">        String s = SHORT.get(key);</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">        if (s != null) {</span>
+<span class="fc" id="L396">            return s;</span>
+        }
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        return name.endsWith(&quot; область&quot;) ? name.substring(0, name.length() - &quot; область&quot;.length()) : name;</span>
+    }
+
+    // ------------------------------------------------------------------ опис збою
+
+    /**
+     * Опис збою одним реченням, наприклад: «Київстар: зв’язок упав на 65 % з 14:10 до 16:35
+     * (2 год 25 хв). Підтверджено 3 джерелами.»
+     *
+     * @param name          назва території чи провайдера
+     * @param start         початок
+     * @param end           кінець (останній аномальний слот)
+     * @param depth         глибина 0..1
+     * @param sources       кількість незалежних джерел
+     * @param probesOffline датчиків офлайн
+     * @param ongoing       чи триває збій
+     * @return текст
+     */
+    public String outageSummary(String name, Instant start, Instant end, double depth, int sources, int probesOffline,
+                                boolean ongoing) {
+<span class="fc" id="L418">        long pct = Math.max(1, Math.round(depth * 100));</span>
+<span class="fc" id="L419">        boolean today = day(start).equals(day(now()));</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        String from = today ? time(start) : dateTime(start);</span>
+        String text;
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        if (ongoing) {</span>
+<span class="fc" id="L423">            text = msg(&quot;outage.summary.ongoing&quot;, name, pct, from, duration(start, now()));</span>
+        } else {
+<span class="fc bfc" id="L425" title="All 2 branches covered.">            String to = day(start).equals(day(end)) ? time(end) : dateTime(end);</span>
+<span class="fc" id="L426">            text = msg(&quot;outage.summary.finished&quot;, name, pct, from, to, duration(start, end));</span>
+        }
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        text += &quot; &quot; + (sources &lt;= 1 ? msg(&quot;outage.summary.sources.one&quot;)</span>
+<span class="fc" id="L429">                : msg(&quot;outage.summary.sources.many&quot;, sources, plural(sources, &quot;source.instr&quot;)));</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        if (probesOffline &gt; 0) {</span>
+<span class="fc" id="L431">            text += &quot; &quot; + msg(&quot;outage.summary.sensors&quot;, count(probesOffline, &quot;sensor&quot;));</span>
+        }
+<span class="fc" id="L433">        return text;</span>
+    }
+
+    /**
+     * Чи вважати збій таким, що триває: його кінець не раніше ніж за 40 хв до найсвіжіших даних.
+     *
+     * @param end        кінець збою
+     * @param latestData момент найсвіжіших даних (null — зараз)
+     * @return true, якщо триває
+     */
+    public boolean isOngoing(Instant end, Instant latestData) {
+<span class="fc bfc" id="L444" title="All 2 branches covered.">        Instant ref = latestData == null ? now() : latestData;</span>
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        return !end.isBefore(ref.minus(Duration.ofMinutes(40)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

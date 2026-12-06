@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConfidenceLevel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">UA-NetPulse</a> &gt; <a href="index.source.html" class="el_package">ua.knm.netpulse.ui</a> &gt; <span class="el_source">ConfidenceLevel.java</span></div><h1>ConfidenceLevel.java</h1><pre class="source lang-java linenums">package ua.knm.netpulse.ui;
+
+/**
+ * Рівень впевненості в збої для звичайного користувача (замість числа 0..1).
+ */
+<span class="fc" id="L6">public enum ConfidenceLevel {</span>
+    /** Висока. */
+<span class="fc" id="L8">    HIGH(&quot;high&quot;),</span>
+    /** Середня. */
+<span class="fc" id="L10">    MEDIUM(&quot;medium&quot;),</span>
+    /** Низька. */
+<span class="fc" id="L12">    LOW(&quot;low&quot;);</span>
+
+    private final String key;
+
+<span class="fc" id="L16">    ConfidenceLevel(String key) {</span>
+<span class="fc" id="L17">        this.key = key;</span>
+<span class="fc" id="L18">    }</span>
+
+    /** @return короткий ключ ({@code high}, {@code medium}, {@code low}) */
+    public String key() {
+<span class="fc" id="L22">        return key;</span>
+    }
+
+    /** @return ключ повідомлення з назвою рівня */
+    public String messageKey() {
+<span class="fc" id="L27">        return &quot;confidence.&quot; + key;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

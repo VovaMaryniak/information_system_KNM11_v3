@@ -14,16 +14,16 @@
      * @return тип сутності
      */
     public static EntityType ofKey(String key) {
-<span class="nc bnc" id="L17" title="All 2 branches missed.">        if (key == null) {</span>
+<span class="pc bpc" id="L17" title="1 of 2 branches missed.">        if (key == null) {</span>
 <span class="nc" id="L18">            throw new IllegalArgumentException(&quot;Entity key is null&quot;);</span>
         }
-<span class="nc bnc" id="L20" title="All 2 branches missed.">        if (key.startsWith(&quot;AS&quot;)) {</span>
-<span class="nc" id="L21">            return ASN;</span>
+<span class="fc bfc" id="L20" title="All 2 branches covered.">        if (key.startsWith(&quot;AS&quot;)) {</span>
+<span class="fc" id="L21">            return ASN;</span>
         }
-<span class="nc bnc" id="L23" title="All 2 branches missed.">        if (key.contains(&quot;-&quot;)) {</span>
-<span class="nc" id="L24">            return REGION;</span>
+<span class="fc bfc" id="L23" title="All 2 branches covered.">        if (key.contains(&quot;-&quot;)) {</span>
+<span class="fc" id="L24">            return REGION;</span>
         }
-<span class="nc" id="L26">        return COUNTRY;</span>
+<span class="fc" id="L26">        return COUNTRY;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

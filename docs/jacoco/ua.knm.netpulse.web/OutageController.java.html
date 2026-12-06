@@ -51,35 +51,49 @@ public class OutageController {
      * @return події
      */
     List&lt;OutageEvent&gt; find(String from, String to, String region, Integer asn, Double minConfidence, String detector, String fusion) {
-<span class="fc" id="L54">        Instant t = TimeParams.parse(to, Instant.now());</span>
-<span class="fc" id="L55">        Instant f = TimeParams.parse(from, t.minus(Duration.ofDays(30)));</span>
-<span class="fc bfc" id="L56" title="All 2 branches covered.">        double mc = minConfidence == null ? 0 : minConfidence;</span>
-<span class="pc bpc" id="L57" title="1 of 4 branches missed.">        if (mc &lt; 0 || mc &gt; 1) {</span>
-<span class="fc" id="L58">            throw new IllegalArgumentException(&quot;minConfidence must be in [0, 1]&quot;);</span>
+<span class="fc" id="L54">        return find(from, to, region, asn, null, minConfidence, detector, fusion);</span>
+    }
+
+    /**
+     * Пошук подій за фільтрами, зокрема за довільним ключем сутності ({@code UA}, {@code UA-63}, {@code AS15895}).
+     *
+     * @return події
+     */
+    List&lt;OutageEvent&gt; find(String from, String to, String region, Integer asn, String entity, Double minConfidence,
+                           String detector, String fusion) {
+<span class="fc" id="L64">        Instant t = TimeParams.parse(to, Instant.now());</span>
+<span class="fc" id="L65">        Instant f = TimeParams.parse(from, t.minus(Duration.ofDays(30)));</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        double mc = minConfidence == null ? 0 : minConfidence;</span>
+<span class="pc bpc" id="L67" title="1 of 4 branches missed.">        if (mc &lt; 0 || mc &gt; 1) {</span>
+<span class="fc" id="L68">            throw new IllegalArgumentException(&quot;minConfidence must be in [0, 1]&quot;);</span>
         }
-<span class="fc" id="L60">        return analytics.events(methods.detector(detector), methods.fusion(fusion), f, t, mc).stream()</span>
-<span class="pc bpc" id="L61" title="1 of 6 branches missed.">                .filter(o -&gt; region == null || region.isBlank() || region.equalsIgnoreCase(o.getEntityKey()))</span>
-<span class="fc bfc" id="L62" title="All 4 branches covered.">                .filter(o -&gt; asn == null || (&quot;AS&quot; + asn).equals(o.getEntityKey()))</span>
-<span class="fc" id="L63">                .toList();</span>
+<span class="fc" id="L70">        return analytics.events(methods.detector(detector), methods.fusion(fusion), f, t, mc).stream()</span>
+<span class="pc bpc" id="L71" title="1 of 6 branches missed.">                .filter(o -&gt; region == null || region.isBlank() || region.equalsIgnoreCase(o.getEntityKey()))</span>
+<span class="fc bfc" id="L72" title="All 4 branches covered.">                .filter(o -&gt; asn == null || (&quot;AS&quot; + asn).equals(o.getEntityKey()))</span>
+<span class="pc bpc" id="L73" title="1 of 6 branches missed.">                .filter(o -&gt; entity == null || entity.isBlank() || entity.equalsIgnoreCase(o.getEntityKey()))</span>
+<span class="fc" id="L74">                .toList();</span>
     }
 
     @GetMapping(&quot;/outages&quot;)
-    @Operation(summary = &quot;Події відключення з фільтрами (період, область, ASN, мінімальна достовірність, метод)&quot;)
+    @Operation(summary = &quot;Події відключення з фільтрами (період, область, ASN, сутність, мінімальна достовірність, метод). &quot;
+            + &quot;Крім сирих полів, кожна подія має людські: statusLabel, confidenceLabel, durationText, whenText, summaryText&quot;)
     public List&lt;Dtos.OutageDto&gt; outages(@RequestParam(required = false) String from,
                                         @RequestParam(required = false) String to,
                                         @RequestParam(required = false) String region,
                                         @RequestParam(required = false) Integer asn,
+                                        @RequestParam(required = false) String entity,
                                         @RequestParam(required = false) Double minConfidence,
                                         @RequestParam(required = false) String detector,
                                         @RequestParam(required = false) String fusion) {
-<span class="fc" id="L75">        return find(from, to, region, asn, minConfidence, detector, fusion).stream()</span>
-<span class="fc" id="L76">                .map(o -&gt; Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()))).toList();</span>
+<span class="fc" id="L88">        Instant latest = view.latestData();</span>
+<span class="fc" id="L89">        return find(from, to, region, asn, entity, minConfidence, detector, fusion).stream()</span>
+<span class="fc" id="L90">                .map(o -&gt; view.outageDto(o, latest)).toList();</span>
     }
 
     @GetMapping(&quot;/outages/{id}&quot;)
     @Operation(summary = &quot;Деталі події: внески джерел, хто виявив першим, відключені зонди, сигнали&quot;)
     public Dtos.OutageDetailDto outage(@PathVariable long id) {
-<span class="fc" id="L82">        return view.outage(id);</span>
+<span class="fc" id="L96">        return view.outage(id);</span>
     }
 
     @GetMapping(value = &quot;/export.csv&quot;, produces = &quot;text/csv&quot;)
@@ -88,9 +102,9 @@ public class OutageController {
                                       @RequestParam(required = false) String region, @RequestParam(required = false) Integer asn,
                                       @RequestParam(required = false) Double minConfidence,
                                       @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
-<span class="fc" id="L91">        byte[] body = export.toCsv(find(from, to, region, asn, minConfidence, detector, fusion)).getBytes(StandardCharsets.UTF_8);</span>
-<span class="fc" id="L92">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.csv&quot;)</span>
-<span class="fc" id="L93">                .contentType(new MediaType(&quot;text&quot;, &quot;csv&quot;, StandardCharsets.UTF_8)).body(body);</span>
+<span class="fc" id="L105">        byte[] body = export.toCsv(find(from, to, region, asn, minConfidence, detector, fusion)).getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L106">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.csv&quot;)</span>
+<span class="fc" id="L107">                .contentType(new MediaType(&quot;text&quot;, &quot;csv&quot;, StandardCharsets.UTF_8)).body(body);</span>
     }
 
     @GetMapping(value = &quot;/export.geojson&quot;, produces = &quot;application/geo+json&quot;)
@@ -99,9 +113,9 @@ public class OutageController {
                                           @RequestParam(required = false) String region, @RequestParam(required = false) Integer asn,
                                           @RequestParam(required = false) Double minConfidence,
                                           @RequestParam(required = false) String detector, @RequestParam(required = false) String fusion) {
-<span class="fc" id="L102">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.geojson&quot;)</span>
-<span class="fc" id="L103">                .contentType(MediaType.parseMediaType(&quot;application/geo+json&quot;))</span>
-<span class="fc" id="L104">                .body(export.toGeoJson(find(from, to, region, asn, minConfidence, detector, fusion)));</span>
+<span class="fc" id="L116">        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=outages.geojson&quot;)</span>
+<span class="fc" id="L117">                .contentType(MediaType.parseMediaType(&quot;application/geo+json&quot;))</span>
+<span class="fc" id="L118">                .body(export.toGeoJson(find(from, to, region, asn, minConfidence, detector, fusion)));</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>
