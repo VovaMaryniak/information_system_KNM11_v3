@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' — ' + #{app.name}">UA-NetPulse</title>
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/1.9.4/leaflet.css}">
+    <link rel="stylesheet" th:href="@{/css/netpulse.css}">
+    <script th:src="@{/webjars/leaflet/1.9.4/leaflet.js}"></script>
+    <script th:src="@{/webjars/chart.js/4.4.1/dist/chart.umd.js}"></script>
+    <script th:inline="javascript">
+        window.NP_MSG = /*[[${uiMessages}]]*/ {};
+        window.NP_CFG = /*[[${uiConfig}]]*/ {};
+    </script>
+    <script th:src="@{/js/np.js}"></script>
+</head>
+<body>
+<header th:fragment="header(active)" class="topbar">
+    <a class="skip" href="#main" th:text="#{nav.skip}">Перейти до вмісту</a>
+    <a class="brand" href="/" th:text="#{app.name}">UA-NetPulse</a>
+    <span class="tagline" th:text="#{app.tagline}"></span>
+    <button class="nav-toggle" type="button" aria-controls="mainNav" aria-expanded="false" th:attr="aria-label=#{nav.menu}">☰</button>
+    <nav id="mainNav" th:attr="aria-label=#{nav.menu}">
+        <a href="/" th:classappend="${active == 'now'} ? 'active'" th:attr="aria-current=${active == 'now'} ? 'page'" th:text="#{nav.now}"></a>
+        <a href="/map" th:classappend="${active == 'map'} ? 'active'" th:attr="aria-current=${active == 'map'} ? 'page'" th:text="#{nav.map}"></a>
+        <a href="/outages" th:classappend="${active == 'outages'} ? 'active'" th:attr="aria-current=${active == 'outages'} ? 'page'" th:text="#{nav.outages}"></a>
+        <a href="/providers" th:classappend="${active == 'providers'} ? 'active'" th:attr="aria-current=${active == 'providers'} ? 'page'" th:text="#{nav.providers}"></a>
+        <a href="/regions" th:classappend="${active == 'regions'} ? 'active'" th:attr="aria-current=${active == 'regions'} ? 'page'" th:text="#{nav.regions}"></a>
+        <a href="/how-it-works" th:classappend="${active == 'how'} ? 'active'" th:attr="aria-current=${active == 'how'} ? 'page'" th:text="#{nav.how}"></a>
+        <a href="/research" class="nav-research" th:classappend="${active == 'research'} ? 'active'" th:attr="aria-current=${active == 'research'} ? 'page'" th:text="#{nav.research}"></a>
+    </nav>
+</header>
+<footer th:fragment="footer" class="footer">
+    <span th:text="#{app.name} + ' · ' + #{app.tagline}"></span> ·
+    <span th:text="#{source.IODA}"></span>, <span th:text="#{source.ATLAS}"></span>, <span th:text="#{source.RIPESTAT}"></span> ·
+    <a href="/how-it-works" th:text="#{nav.how}"></a>
+</footer>
+</body>
+</html>

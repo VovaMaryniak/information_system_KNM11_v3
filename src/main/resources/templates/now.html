@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.now})}"></head>
+<body>
+<header th:replace="~{layout :: header('now')}"></header>
+<main id="main" class="page">
+    <div id="warnings" aria-live="polite"></div>
+    <section class="hero" id="hero" aria-labelledby="nowTitle">
+        <h1 id="nowTitle" th:text="#{now.title}">Що зараз зі зв’язком в Україні</h1>
+        <div id="summary" aria-live="polite"></div>
+        <p class="updated"><span id="updated"></span> · <span th:text="#{now.refresh(${uiConfig['autoRefreshSeconds']})}"></span></p>
+    </section>
+
+    <section class="cards" id="cards" th:attr="aria-label=#{now.title}">
+        <article class="kpi" id="cardCountry"></article>
+        <article class="kpi" id="cardActive"></article>
+        <article class="kpi" id="cardBest"></article>
+        <article class="kpi" id="cardWorst"></article>
+        <article class="kpi" id="cardUpdated"></article>
+    </section>
+
+    <div class="grid-2">
+        <section class="card" aria-labelledby="mapTitle">
+            <h2 id="mapTitle"><span th:text="#{now.map.title}"></span> <button type="button" class="info" th:attr="data-tip=#{now.map.hint},aria-label=#{common.info}">ⓘ</button></h2>
+            <div id="map" class="map"></div>
+            <div id="legend"></div>
+        </section>
+        <section class="card" aria-labelledby="activeTitle">
+            <h2 id="activeTitle" th:text="#{now.active.title}">Активні збої</h2>
+            <div id="active"></div>
+            <a class="more-link" href="/outages" th:text="#{now.active.more} + ' →'"></a>
+        </section>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/now.js}"></script>
+</body>
+</html>

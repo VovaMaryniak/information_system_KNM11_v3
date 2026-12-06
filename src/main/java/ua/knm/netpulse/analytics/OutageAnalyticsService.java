@@ -43,7 +43,7 @@ public class OutageAnalyticsService {
                               double medianDurationMinutes, double maxDepth, double meanDepth, double meanConfidence,
                               double availabilityPct, Double healthIndex, Instant lastOutage,
                               String statusKey, String statusLabel, String downtimeText, String meanDurationText,
-                              String availabilityText, String outagesText) {
+                              String availabilityText, String outagesText, String nameLocative) {
     }
 
     /** Статистика джерела. */
@@ -106,7 +106,7 @@ public class OutageAnalyticsService {
                     list.stream().map(OutageEvent::getStart).max(Comparator.naturalOrder()).orElse(null),
                     st.key(), human.label(st), list.isEmpty() ? "—" : human.duration(down),
                     list.isEmpty() ? "—" : human.duration(Math.round(mean)), human.availability(availability),
-                    human.count(list.size(), "outage")));
+                    human.count(list.size(), "outage"), human.locative(e.getKey(), e.getNameUk())));
         }
         out.sort(Comparator.comparingDouble(EntityStats::availabilityPct).thenComparing(EntityStats::entityKey));
         return out;

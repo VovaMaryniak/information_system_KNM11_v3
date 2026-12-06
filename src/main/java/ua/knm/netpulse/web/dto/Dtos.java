@@ -73,7 +73,7 @@ public final class Dtos {
                             String entityType, String statusKey, String statusLabel, int severity,
                             String confidenceKey, String confidenceLabel, String confidenceHint, boolean ongoing,
                             String whenText, String startText, String durationText, String dropText,
-                            String firstSourceName, String summaryText) {
+                            String firstSourceName, String summaryText, String entityLocative) {
 
         /**
          * @param o          подія
@@ -97,7 +97,7 @@ public final class Dtos {
                     h.dropFromNormal(o.getDepth()),
                     o.getFirstSource() == null ? null : h.sourceName(o.getFirstSource()),
                     h.outageSummary(name, o.getStart(), o.getEnd(), o.getDepth(), o.getSourceCount(),
-                            o.getProbesOffline(), ongoing));
+                            o.getProbesOffline(), ongoing), h.locative(o.getEntityKey(), name));
         }
     }
 
@@ -112,7 +112,7 @@ public final class Dtos {
      */
     public record EntityStateDto(String key, String type, String name, Double health, Map<String, Double> signals,
                                  Instant latest, Double lat, Double lon, String statusKey, String statusLabel,
-                                 String mainCause, String latestText) {
+                                 String mainCause, String latestText, String nameLocative) {
     }
 
     /** Знімок стану мережі (для «програвача» історії). */

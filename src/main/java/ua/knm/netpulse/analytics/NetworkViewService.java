@@ -76,7 +76,7 @@ public class NetworkViewService {
             entities.add(new Dtos.EntityStateDto(e.getKey(), e.getType().name(), e.getNameUk(),
                     x == null ? null : x.index(), x == null ? Map.of() : x.signals(), x == null ? null : x.latest(),
                     e.getLat(), e.getLon(), st.key(), human.label(st), x == null ? null : mainCause(x.signals()),
-                    x == null ? null : human.relative(x.latest())));
+                    x == null ? null : human.relative(x.latest()), human.locative(e.getKey(), e.getNameUk())));
         }
         List<Dtos.ProbeStateDto> ps = new ArrayList<>();
         Map<Long, Boolean> states = at == null ? null : ingest.probeStatesAt(at);
@@ -84,6 +84,11 @@ public class NetworkViewService {
             Boolean online;
             if (states == null) {
                 online = "Connected".equals(p.getStatus()) ? Boolean.TRUE : "Disconnected".equals(p.getStatus()) ? Boolean.FALSE : null;
+                // Датчик, відключений понад 7 діб, вважається виведеним з роботи і на карті не показується
+                if (Boolean.FALSE.equals(online) && p.getStatusSince() != null
+                        && p.getStatusSince().isBefore(Instant.now().minus(Duration.ofDays(7)))) {
+                    online = null;
+                }
             } else {
                 online = states.get(p.getId());
             }

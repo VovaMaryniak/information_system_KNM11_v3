@@ -199,9 +199,15 @@ class PipelineIntegrationTest {
                 .andExpect(content().string(containsString("entity_key")));
         mvc.perform(get("/api/export.geojson").param("from", from)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("FeatureCollection")));
-        mvc.perform(get("/dashboard")).andExpect(status().isOk()).andExpect(view().name("dashboard"));
-        mvc.perform(get("/events/" + id)).andExpect(status().isOk());
-        mvc.perform(get("/")).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/")).andExpect(status().isOk()).andExpect(view().name("now"))
+                .andExpect(content().string(containsString("Що зараз")));
+        mvc.perform(get("/dashboard")).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/events/" + id)).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/api/overview")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summaryText").isNotEmpty())
+                .andExpect(jsonPath("$.country.statusLabel").isNotEmpty())
+                .andExpect(jsonPath("$.lastUpdateText").exists())
+                .andExpect(jsonPath("$.warnings").isArray());
     }
 
     @Test
