@@ -15,6 +15,8 @@ import ua.knm.netpulse.repository.OutageEventRepository;
 import ua.knm.netpulse.repository.ProbeRepository;
 import ua.knm.netpulse.repository.SignalPointRow;
 import ua.knm.netpulse.repository.SignalStore;
+import ua.knm.netpulse.ui.HealthStatus;
+import ua.knm.netpulse.ui.HumanFormatter;
 import ua.knm.netpulse.web.dto.Dtos;
 
 import java.time.Duration;
@@ -41,9 +43,12 @@ public class NetworkViewService {
     private final IngestService ingest;
     private final OutageEventRepository outages;
     private final NetPulseProperties props;
+    private final HumanFormatter human;
 
     public NetworkViewService(SignalStore store, HealthIndexService health, EntityRegistry registry, ProbeRepository probes,
-                              IngestService ingest, OutageEventRepository outages, NetPulseProperties props) {
+                              IngestService ingest, OutageEventRepository outages, NetPulseProperties props,
+                              HumanFormatter human) {
+        this.human = human;
         this.store = store;
         this.health = health;
         this.registry = registry;
@@ -67,9 +72,11 @@ public class NetworkViewService {
         List<Dtos.EntityStateDto> entities = new ArrayList<>();
         for (MonitoredEntity e : registry.all()) {
             HealthIndexService.Health x = h.get(e.getKey());
+            HealthStatus st = human.status(x == null ? null : x.index());
             entities.add(new Dtos.EntityStateDto(e.getKey(), e.getType().name(), e.getNameUk(),
                     x == null ? null : x.index(), x == null ? Map.of() : x.signals(), x == null ? null : x.latest(),
-                    e.getLat(), e.getLon()));
+                    e.getLat(), e.getLon(), st.key(), human.label(st), x == null ? null : mainCause(x.signals()),
+                    x == null ? null : human.relative(x.latest())));
         }
         List<Dtos.ProbeStateDto> ps = new ArrayList<>();
         Map<Long, Boolean> states = at == null ? null : ingest.probeStatesAt(at);
@@ -86,9 +93,40 @@ public class NetworkViewService {
             ps.add(new Dtos.ProbeStateDto(p.getId(), p.getLat(), p.getLon(), p.getRegionKey(), p.getAsn(), online));
         }
         Instant t = at == null ? Instant.now() : at;
+        Instant latest = latestData();
         List<Dtos.OutageDto> active = outages.search(detector, fusion, t.minus(Duration.ofMinutes(30)), t, 0).stream()
-                .map(o -> Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()))).toList();
+                .map(o -> outageDto(o, latest)).toList();
         return new Dtos.MapStateDto(at, entities, ps, active);
+    }
+
+    /** @return момент найсвіжіших даних у сховищі (null — даних немає) */
+    public Instant latestData() {
+        return store.latestTs();
+    }
+
+    /**
+     * Людське DTO збою.
+     *
+     * @param o      подія
+     * @param latest момент найсвіжіших даних
+     * @return DTO
+     */
+    public Dtos.OutageDto outageDto(OutageEvent o, Instant latest) {
+        return Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()), human, latest);
+    }
+
+    /**
+     * Сигнал, що найбільше впав відносно норми, — «головна причина» поганого стану.
+     *
+     * @param signals сигнал → відношення до норми (0..1)
+     * @return текст або null, якщо всі сигнали в межах норми
+     */
+    String mainCause(Map<String, Double> signals) {
+        return signals.entrySet().stream()
+                .filter(e -> e.getValue() != null && e.getValue() < 0.9)
+                .min(Map.Entry.comparingByValue())
+                .map(e -> human.msg("map.tooltip.cause", human.signalName(e.getKey()), human.ofNormal(e.getValue())))
+                .orElse(null);
     }
 
     /**
@@ -133,7 +171,8 @@ public class NetworkViewService {
                 pts.add(new Dtos.PointDto(ts, raw[i], Double.isNaN(norm[i]) ? null : Math.round(norm[i] * 1000) / 1000.0,
                         filled.getOrDefault(ts, false)));
             }
-            out.add(new Dtos.SeriesDto(entity, st.key(), st.source().name(), st.label(), pts));
+            out.add(new Dtos.SeriesDto(entity, st.key(), st.source().name(), st.label(), pts,
+                    human.signalName(st.key()), human.signalHint(st.key()), human.sourceName(st.source())));
         }
         return out;
     }
@@ -152,9 +191,22 @@ public class NetworkViewService {
         List<Dtos.ProbeDto> off = new ArrayList<>();
         if (o.getOfflineProbeIds() != null && !o.getOfflineProbeIds().isBlank()) {
             List<Long> ids = Arrays.stream(o.getOfflineProbeIds().split(",")).map(Long::parseLong).toList();
-            probes.findAllById(ids).forEach(p -> off.add(Dtos.ProbeDto.of(p)));
+            probes.findAllById(ids).forEach(p -> off.add(probeDto(p)));
         }
-        return new Dtos.OutageDetailDto(Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey())),
-                o.getContributions().stream().map(Dtos.ContributionDto::of).toList(), off, series);
+        return new Dtos.OutageDetailDto(outageDto(o, latestData()),
+                o.getContributions().stream().map(c -> Dtos.ContributionDto.of(c, human)).toList(), off, series);
+    }
+
+    /**
+     * DTO датчика з людськими назвами провайдера й області.
+     *
+     * @param p зонд
+     * @return DTO
+     */
+    public Dtos.ProbeDto probeDto(Probe p) {
+        String provider = p.getAsn() == null ? null
+                : registry.get("AS" + p.getAsn()).map(e -> e.getNameUk()).orElse(human.msg("event.sensors.otherProvider"));
+        String region = p.getRegionKey() == null ? null : registry.displayName(p.getRegionKey());
+        return Dtos.ProbeDto.of(p, provider, region);
     }
 }

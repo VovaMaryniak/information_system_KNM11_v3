@@ -7,6 +7,13 @@ server:
 spring:
   application:
     name: ua-netpulse
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  web:
+    locale: uk
+    locale-resolver: fixed
   profiles:
     default: dev
   jpa:
@@ -98,3 +105,17 @@ netpulse:
   alerts:
     min-depth: 0.3
     min-confidence: 0.6
+  # Інтерфейс для звичайного користувача
+  ui:
+    # Статус за індексом стану 0–100: ≥ status-ok — «Норма», ≥ status-degraded — «Погіршення»,
+    # ≥ status-serious — «Серйозний збій», нижче — «Немає зв’язку»
+    status-ok: 80
+    status-degraded: 50
+    status-serious: 20
+    # Впевненість: ≥ confidence-high — «Висока», ≥ confidence-medium — «Середня», нижче — «Низька»
+    confidence-high: 0.7
+    confidence-medium: 0.4
+    # Збої з меншою впевненістю не показуються на сторінці «Що зараз»
+    public-min-confidence: 0.4
+    auto-refresh-seconds: 60
+    zone: Europe/Kyiv

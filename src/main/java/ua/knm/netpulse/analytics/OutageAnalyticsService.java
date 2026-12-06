@@ -9,6 +9,8 @@ import ua.knm.netpulse.domain.OutageEvent;
 import ua.knm.netpulse.domain.Source;
 import ua.knm.netpulse.normalizer.EntityRegistry;
 import ua.knm.netpulse.repository.OutageEventRepository;
+import ua.knm.netpulse.ui.HealthStatus;
+import ua.knm.netpulse.ui.HumanFormatter;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -33,10 +35,15 @@ public class OutageAnalyticsService {
     /** Часовий пояс для добових патернів. */
     public static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
 
-    /** Статистика відключень сутності. */
+    /**
+     * Статистика відключень сутності. Поля після {@code lastOutage} — людські підписи
+     * для інтерфейсу (статус, тексти тривалостей); сирі значення залишаються поруч.
+     */
     public record EntityStats(String entityKey, String name, int outages, long downtimeMinutes, double meanDurationMinutes,
                               double medianDurationMinutes, double maxDepth, double meanDepth, double meanConfidence,
-                              double availabilityPct, Double healthIndex, Instant lastOutage) {
+                              double availabilityPct, Double healthIndex, Instant lastOutage,
+                              String statusKey, String statusLabel, String downtimeText, String meanDurationText,
+                              String availabilityText, String outagesText) {
     }
 
     /** Статистика джерела. */
@@ -51,11 +58,14 @@ public class OutageAnalyticsService {
     private final OutageEventRepository outages;
     private final EntityRegistry registry;
     private final HealthIndexService health;
+    private final HumanFormatter human;
 
-    public OutageAnalyticsService(OutageEventRepository outages, EntityRegistry registry, HealthIndexService health) {
+    public OutageAnalyticsService(OutageEventRepository outages, EntityRegistry registry, HealthIndexService health,
+                                  HumanFormatter human) {
         this.outages = outages;
         this.registry = registry;
         this.health = health;
+        this.human = human;
     }
 
     /**
@@ -84,14 +94,19 @@ public class OutageAnalyticsService {
             double[] durs = list.stream().mapToDouble(OutageEvent::durationMinutes).sorted().toArray();
             double median = durs.length == 0 ? 0 : durs.length % 2 == 1 ? durs[durs.length / 2]
                     : (durs[durs.length / 2 - 1] + durs[durs.length / 2]) / 2;
-            out.add(new EntityStats(e.getKey(), e.getNameUk(), list.size(), down,
-                    round(list.stream().mapToLong(OutageEvent::durationMinutes).average().orElse(0)), round(median),
+            double mean = round(list.stream().mapToLong(OutageEvent::durationMinutes).average().orElse(0));
+            double availability = round(100.0 * (1 - (double) down / period));
+            Double index = h.containsKey(e.getKey()) ? h.get(e.getKey()).index() : null;
+            HealthStatus st = human.status(index);
+            out.add(new EntityStats(e.getKey(), e.getNameUk(), list.size(), down, mean, round(median),
                     round(list.stream().mapToDouble(OutageEvent::getDepth).max().orElse(0)),
                     round(list.stream().mapToDouble(OutageEvent::getDepth).average().orElse(0)),
                     round(list.stream().mapToDouble(OutageEvent::getConfidence).average().orElse(0)),
-                    round(100.0 * (1 - (double) down / period)),
-                    h.containsKey(e.getKey()) ? h.get(e.getKey()).index() : null,
-                    list.stream().map(OutageEvent::getStart).max(Comparator.naturalOrder()).orElse(null)));
+                    availability, index,
+                    list.stream().map(OutageEvent::getStart).max(Comparator.naturalOrder()).orElse(null),
+                    st.key(), human.label(st), list.isEmpty() ? "—" : human.duration(down),
+                    list.isEmpty() ? "—" : human.duration(Math.round(mean)), human.availability(availability),
+                    human.count(list.size(), "outage")));
         }
         out.sort(Comparator.comparingDouble(EntityStats::availabilityPct).thenComparing(EntityStats::entityKey));
         return out;

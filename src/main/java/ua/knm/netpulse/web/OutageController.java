@@ -51,6 +51,16 @@ public class OutageController {
      * @return події
      */
     List<OutageEvent> find(String from, String to, String region, Integer asn, Double minConfidence, String detector, String fusion) {
+        return find(from, to, region, asn, null, minConfidence, detector, fusion);
+    }
+
+    /**
+     * Пошук подій за фільтрами, зокрема за довільним ключем сутності ({@code UA}, {@code UA-63}, {@code AS15895}).
+     *
+     * @return події
+     */
+    List<OutageEvent> find(String from, String to, String region, Integer asn, String entity, Double minConfidence,
+                           String detector, String fusion) {
         Instant t = TimeParams.parse(to, Instant.now());
         Instant f = TimeParams.parse(from, t.minus(Duration.ofDays(30)));
         double mc = minConfidence == null ? 0 : minConfidence;
@@ -60,20 +70,24 @@ public class OutageController {
         return analytics.events(methods.detector(detector), methods.fusion(fusion), f, t, mc).stream()
                 .filter(o -> region == null || region.isBlank() || region.equalsIgnoreCase(o.getEntityKey()))
                 .filter(o -> asn == null || ("AS" + asn).equals(o.getEntityKey()))
+                .filter(o -> entity == null || entity.isBlank() || entity.equalsIgnoreCase(o.getEntityKey()))
                 .toList();
     }
 
     @GetMapping("/outages")
-    @Operation(summary = "Події відключення з фільтрами (період, область, ASN, мінімальна достовірність, метод)")
+    @Operation(summary = "Події відключення з фільтрами (період, область, ASN, сутність, мінімальна достовірність, метод). "
+            + "Крім сирих полів, кожна подія має людські: statusLabel, confidenceLabel, durationText, whenText, summaryText")
     public List<Dtos.OutageDto> outages(@RequestParam(required = false) String from,
                                         @RequestParam(required = false) String to,
                                         @RequestParam(required = false) String region,
                                         @RequestParam(required = false) Integer asn,
+                                        @RequestParam(required = false) String entity,
                                         @RequestParam(required = false) Double minConfidence,
                                         @RequestParam(required = false) String detector,
                                         @RequestParam(required = false) String fusion) {
-        return find(from, to, region, asn, minConfidence, detector, fusion).stream()
-                .map(o -> Dtos.OutageDto.of(o, registry.displayName(o.getEntityKey()))).toList();
+        Instant latest = view.latestData();
+        return find(from, to, region, asn, entity, minConfidence, detector, fusion).stream()
+                .map(o -> view.outageDto(o, latest)).toList();
     }
 
     @GetMapping("/outages/{id}")

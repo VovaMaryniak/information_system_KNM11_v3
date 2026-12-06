@@ -28,6 +28,7 @@ public class NetPulseProperties {
     private final Scheduler scheduler = new Scheduler();
     private final Detection detection = new Detection();
     private final Alerts alerts = new Alerts();
+    private final Ui ui = new Ui();
 
     /** Провайдер з довідника. */
     public static class ProviderConfig {
@@ -212,6 +213,46 @@ public class NetPulseProperties {
         public void setMinConfidence(double minConfidence) { this.minConfidence = minConfidence; }
     }
 
+    /**
+     * Налаштування інтерфейсу для звичайного користувача: пороги статусів
+     * і рівнів впевненості, автооновлення.
+     */
+    public static class Ui {
+        /** Індекс від цього значення — «Норма». */
+        private double statusOk = 80;
+        /** Індекс від цього значення — «Погіршення». */
+        private double statusDegraded = 50;
+        /** Індекс від цього значення — «Серйозний збій»; нижче — «Немає зв’язку». */
+        private double statusSerious = 20;
+        /** Впевненість від цього значення — «Висока». */
+        private double confidenceHigh = 0.7;
+        /** Впевненість від цього значення — «Середня»; нижче — «Низька». */
+        private double confidenceMedium = 0.4;
+        /** Мінімальна впевненість збою, щоб показувати його на сторінці «Що зараз». */
+        private double publicMinConfidence = 0.4;
+        /** Період автооновлення сторінки «Що зараз», с. */
+        private int autoRefreshSeconds = 60;
+        /** Часовий пояс для відображення часу. */
+        private String zone = "Europe/Kyiv";
+
+        public double getStatusOk() { return statusOk; }
+        public void setStatusOk(double statusOk) { this.statusOk = statusOk; }
+        public double getStatusDegraded() { return statusDegraded; }
+        public void setStatusDegraded(double statusDegraded) { this.statusDegraded = statusDegraded; }
+        public double getStatusSerious() { return statusSerious; }
+        public void setStatusSerious(double statusSerious) { this.statusSerious = statusSerious; }
+        public double getConfidenceHigh() { return confidenceHigh; }
+        public void setConfidenceHigh(double confidenceHigh) { this.confidenceHigh = confidenceHigh; }
+        public double getConfidenceMedium() { return confidenceMedium; }
+        public void setConfidenceMedium(double confidenceMedium) { this.confidenceMedium = confidenceMedium; }
+        public double getPublicMinConfidence() { return publicMinConfidence; }
+        public void setPublicMinConfidence(double publicMinConfidence) { this.publicMinConfidence = publicMinConfidence; }
+        public int getAutoRefreshSeconds() { return autoRefreshSeconds; }
+        public void setAutoRefreshSeconds(int autoRefreshSeconds) { this.autoRefreshSeconds = autoRefreshSeconds; }
+        public String getZone() { return zone; }
+        public void setZone(String zone) { this.zone = zone; }
+    }
+
     public String getCountry() { return country; }
     public void setCountry(String country) { this.country = country; }
     public Duration getGrid() { return grid; }
@@ -226,4 +267,5 @@ public class NetPulseProperties {
     public Scheduler getScheduler() { return scheduler; }
     public Detection getDetection() { return detection; }
     public Alerts getAlerts() { return alerts; }
+    public Ui getUi() { return ui; }
 }

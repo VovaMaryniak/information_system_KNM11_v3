@@ -14,6 +14,7 @@ import ua.knm.netpulse.analytics.NetworkViewService;
 import ua.knm.netpulse.domain.MonitoredEntity;
 import ua.knm.netpulse.domain.SignalType;
 import ua.knm.netpulse.normalizer.EntityRegistry;
+import ua.knm.netpulse.ui.HumanFormatter;
 import ua.knm.netpulse.normalizer.RegionDirectory;
 import ua.knm.netpulse.repository.ProbeRepository;
 import ua.knm.netpulse.web.dto.Dtos;
@@ -40,8 +41,11 @@ public class DataController {
     private final EntityRegistry registry;
     private final NetworkViewService view;
     private final MethodSelector methods;
+    private final HumanFormatter human;
 
-    public DataController(ProbeRepository probes, EntityRegistry registry, NetworkViewService view, MethodSelector methods) {
+    public DataController(ProbeRepository probes, EntityRegistry registry, NetworkViewService view, MethodSelector methods,
+                          HumanFormatter human) {
+        this.human = human;
         this.probes = probes;
         this.registry = registry;
         this.view = view;
@@ -62,6 +66,8 @@ public class DataController {
             m.put("key", s.key());
             m.put("source", s.source());
             m.put("label", s.label());
+            m.put("name", human.signalName(s.key()));
+            m.put("hint", human.signalHint(s.key()));
             m.put("orientation", s.orientation());
             m.put("detectable", s.detectable());
             return m;
@@ -78,7 +84,7 @@ public class DataController {
                 .filter(p -> asn == null || asn.equals(p.getAsn()))
                 .filter(p -> status == null || status.equalsIgnoreCase(p.getStatus()))
                 .sorted(Comparator.comparing(p -> p.getId()))
-                .map(Dtos.ProbeDto::of).toList();
+                .map(view::probeDto).toList();
     }
 
     @GetMapping("/signals")

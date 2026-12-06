@@ -174,7 +174,20 @@ class PipelineIntegrationTest {
         mvc.perform(get("/api/outages").param("from", from).param("asn", "15895").param("detector", "threshold").param("fusion", "union"))
                 .andExpect(status().isOk());
         long id = outages.search("robust-z", "majority", start, end, 0).get(0).getId();
-        mvc.perform(get("/api/outages/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.contributions", hasSize(greaterThan(0))));
+        mvc.perform(get("/api/outages/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.contributions", hasSize(greaterThan(0))))
+                .andExpect(jsonPath("$.event.summaryText", containsString("зв’язок упав на")))
+                .andExpect(jsonPath("$.event.statusLabel").isNotEmpty())
+                .andExpect(jsonPath("$.event.confidenceLabel").isNotEmpty())
+                .andExpect(jsonPath("$.event.durationText").isNotEmpty())
+                .andExpect(jsonPath("$.event.depth").isNumber())
+                .andExpect(jsonPath("$.contributions[0].signalName").isNotEmpty())
+                .andExpect(jsonPath("$.series[0].name").isNotEmpty());
+        mvc.perform(get("/api/outages").param("from", from).param("entity", "UA-30")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].entity").value("UA-30"))
+                .andExpect(jsonPath("$[0].summaryText", containsString("м. Київ")));
+        mvc.perform(get("/api/map")).andExpect(jsonPath("$.entities[0].statusLabel").isNotEmpty());
+        mvc.perform(get("/api/analytics/providers").param("from", from))
+                .andExpect(jsonPath("$[0].statusLabel").isNotEmpty()).andExpect(jsonPath("$[0].availabilityText").isNotEmpty());
         mvc.perform(get("/api/outages/999999")).andExpect(status().isNotFound());
         for (String a : List.of("providers", "regions", "sources", "heatmap", "health")) {
             mvc.perform(get("/api/analytics/" + a).param("from", from)).andExpect(status().isOk());
