@@ -57,6 +57,16 @@ public class HealthIndexService {
     /** Скидає кеш після нового збору. */
     public void invalidate() {
         cache.clear();
+        nowCache = null;
+    }
+
+    /** Найдовше, скільки зберігається індекс «зараз» (на випадок даних, записаних в обхід конвеєра). */
+    static final Duration NOW_TTL = Duration.ofMinutes(2);
+
+    /** Індекс «зараз»: окремо від історичних моментів і з обмеженим часом життя. */
+    private volatile NowEntry nowCache;
+
+    private record NowEntry(Instant slot, Instant computedAt, Map<String, Health> value) {
     }
 
     /**
@@ -73,6 +83,16 @@ public class HealthIndexService {
             if (latest != null && latest.isBefore(t)) {
                 t = latest;
             }
+        }
+        if (at == null) {
+            NowEntry n = nowCache;
+            Instant now = Instant.now();
+            if (n != null && n.slot().equals(t) && n.computedAt().isAfter(now.minus(NOW_TTL))) {
+                return n.value();
+            }
+            Map<String, Health> result = doCompute(t, grid);
+            nowCache = new NowEntry(t, now, result);
+            return result;
         }
         Map<String, Health> cached = cache.get(t);
         if (cached != null) {

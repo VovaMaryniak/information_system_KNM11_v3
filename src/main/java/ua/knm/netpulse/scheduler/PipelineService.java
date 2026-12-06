@@ -98,6 +98,9 @@ public class PipelineService {
     /** Повторювати невдале завантаження історії не частіше ніж раз на цей проміжок. */
     static final Duration BACKFILL_RETRY = Duration.ofHours(1);
 
+    /** Повільні джерела: їхня історія завантажується після аналізу решти. */
+    static final Set<String> SLOW = Set.of("ripestat");
+
     /** Колектори, для яких зараз триває (або чекає в черзі) завантаження історії. */
     private final Set<String> backfilling = ConcurrentHashMap.newKeySet();
 
@@ -198,15 +201,26 @@ public class PipelineService {
      */
     public List<RunResult> runBackfill(List<String> todo) {
         List<RunResult> out = new ArrayList<>();
+        // Спершу швидкі джерела одне за одним, потім один спільний аналіз, і лише тоді
+        // повільний RIPEstat (його API може відповідати годину й довше).
+        List<String> fast = todo.stream().filter(n -> !SLOW.contains(n)).toList();
+        List<String> slow = todo.stream().filter(SLOW::contains).toList();
         try {
-            for (String n : todo) {
+            for (List<String> group : List.of(fast, slow)) {
+                if (group.isEmpty()) {
+                    continue;
+                }
                 Instant now = Instant.now();
-                Instant from = backfillFrom(n, now);
+                Instant earliest = now;
+                for (String n : group) {
+                    Instant from = backfillFrom(n, now);
+                    out.add(collectOne(n, from, Instant.now(), "backfill"));
+                    earliest = from.isBefore(earliest) ? from : earliest;
+                }
                 try {
-                    out.add(collectOne(n, from, now, "backfill"));
-                    lockedAnalyze(from, now);
+                    lockedAnalyze(earliest, Instant.now());
                 } finally {
-                    backfilling.remove(n);
+                    group.forEach(backfilling::remove);
                 }
             }
         } finally {
@@ -256,6 +270,7 @@ public class PipelineService {
                 records = ingest.ingest(batch, c.source(), from, to);
             } finally {
                 lock.unlock();
+                health.invalidate();
             }
             String msg = batch.warnings().isEmpty() ? null
                     : batch.warnings().size() + " warnings: " + String.join("; ", batch.warnings());

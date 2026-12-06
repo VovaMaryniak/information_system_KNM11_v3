@@ -59,7 +59,7 @@ class PipelineServiceTest {
         var r = pipeline.runIncremental(List.of("ioda"));
         assertThat(r).hasSize(1);
         verify(ioda).collect(any(), any(), eq(true));
-        verify(health).invalidate();
+        verify(health, org.mockito.Mockito.atLeastOnce()).invalidate();
         assertThat(pipeline.backfilling()).isEmpty();
     }
 
@@ -90,5 +90,25 @@ class PipelineServiceTest {
         pipeline.runBackfill(List.of("ioda"));
         verify(ioda).collect(any(), any(), eq(true));
         assertThat(pipeline.backfilling()).isEmpty();
+    }
+
+    @Test
+    void slowSourceIsBackfilledAfterAnalysisOfFastOnes() {
+        SignalCollector ripe = mock(SignalCollector.class);
+        when(ripe.name()).thenReturn("ripestat");
+        when(ripe.source()).thenReturn(Source.RIPESTAT);
+        when(ripe.maxHistoryDays(any(Integer.class))).thenAnswer(i -> i.getArgument(0));
+        when(ripe.collect(any(), any(), anyBoolean())).thenReturn(new CollectedBatch("ripestat"));
+        DetectionService detection = mock(DetectionService.class);
+        PipelineService p = new PipelineService(List.of(ripe, ioda), mock(IngestService.class), detection,
+                mock(FusionService.class), mock(AlertService.class), fetchLog, new NetPulseProperties(), health);
+        when(fetchLog.existsByCollectorAndModeAndStatus(anyString(), eq("backfill"), eq("OK"))).thenReturn(false);
+        p.runBackfill(p.planBackfill(false));
+        var order = org.mockito.Mockito.inOrder(ioda, detection, ripe);
+        order.verify(ioda).collect(any(), any(), eq(true));
+        order.verify(detection).detect(any(), any(), any());
+        order.verify(ripe).collect(any(), any(), eq(true));
+        order.verify(detection).detect(any(), any(), any());
+        assertThat(p.backfilling()).isEmpty();
     }
 }
