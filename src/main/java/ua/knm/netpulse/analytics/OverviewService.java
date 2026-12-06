@@ -23,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import ua.knm.netpulse.scheduler.PipelineService;
 
 /**
  * Зведення для сторінки «Що зараз»: речення-підсумок, картки (стан України, активні збої,
@@ -50,7 +52,7 @@ public class OverviewService {
                            int regionsWithData, StatusCard country, int activeOutages, String activeText,
                            ProviderCard bestProvider, ProviderCard worstProvider, Instant lastUpdate,
                            String lastUpdateText, String lastUpdateExact, List<Dtos.OutageDto> active,
-                           List<SourceWarning> warnings) {
+                           List<SourceWarning> warnings, String loadingText) {
     }
 
     /** Колектор → джерело, сигнал «останніх даних», допустима давність успішного запуску. */
@@ -75,10 +77,12 @@ public class OverviewService {
     private final SignalStore store;
     private final NetPulseProperties props;
     private final HumanFormatter human;
+    private final PipelineService pipeline;
 
     public OverviewService(HealthIndexService health, OutageAnalyticsService analytics, OutageEventRepository outages,
                            NetworkViewService view, EntityRegistry registry, FetchLogRepository fetchLog,
-                           SignalStore store, NetPulseProperties props, HumanFormatter human) {
+                           SignalStore store, NetPulseProperties props, HumanFormatter human,
+                           PipelineService pipeline) {
         this.health = health;
         this.analytics = analytics;
         this.outages = outages;
@@ -88,6 +92,20 @@ public class OverviewService {
         this.store = store;
         this.props = props;
         this.human = human;
+        this.pipeline = pipeline;
+    }
+
+    /**
+     * @return повідомлення про перше завантаження історії або null, якщо воно не триває
+     */
+    String loadingText() {
+        Set<String> loading = pipeline.backfilling();
+        if (loading.isEmpty()) {
+            return null;
+        }
+        List<String> names = COLLECTORS.entrySet().stream().filter(e -> loading.contains(e.getKey()))
+                .map(e -> human.sourceName(e.getValue().source())).distinct().toList();
+        return human.msg("now.loading", props.getHistoryDays(), String.join(", ", names));
     }
 
     /**
@@ -119,8 +137,9 @@ public class OverviewService {
         }
         problems.sort(Comparator.comparingDouble((MonitoredEntity e) -> index(h, e.getKey())).thenComparing(MonitoredEntity::getKey));
         String summary;
+        String loading = loadingText();
         if (withData == 0) {
-            summary = human.msg("now.summary.noData");
+            summary = human.msg(loading != null ? "now.summary.loading" : "now.summary.noData");
         } else if (ok == withData) {
             summary = human.msg("now.summary.allOk", withData);
         } else {
@@ -148,7 +167,8 @@ public class OverviewService {
         // провайдери за тиждень
         List<OutageAnalyticsService.EntityStats> prov = analytics.entityStats(EntityType.ASN, det, fus,
                 now.minus(Duration.ofDays(7)), now, minConf);
-        ProviderCard best = prov.stream()
+        // найстабільніший — лише серед провайдерів, для яких є свіжі дані
+        ProviderCard best = prov.stream().filter(x -> x.healthIndex() != null)
                 .max(Comparator.comparingDouble(OutageAnalyticsService.EntityStats::availabilityPct)
                         .thenComparing(Comparator.comparingInt(OutageAnalyticsService.EntityStats::outages).reversed()))
                 .map(this::card).orElse(null);
@@ -165,7 +185,7 @@ public class OverviewService {
         return new Overview(now, summary, problemsText, ok, withData, country, active.size(),
                 active.isEmpty() ? human.msg("now.card.active.none") : human.count(active.size(), "outage"),
                 best, worst, lastUpdate, lastUpdate == null ? "—" : human.relative(lastUpdate),
-                lastUpdate == null ? "—" : human.dateTime(lastUpdate), active, warnings(now));
+                lastUpdate == null ? "—" : human.dateTime(lastUpdate), active, warnings(now), loading);
     }
 
     private static double index(Map<String, HealthIndexService.Health> h, String key) {
@@ -186,7 +206,11 @@ public class OverviewService {
      */
     List<SourceWarning> warnings(Instant now) {
         Map<Source, SourceWarning> out = new LinkedHashMap<>();
+        Set<String> loading = pipeline.backfilling();
         COLLECTORS.forEach((name, info) -> {
+            if (loading.contains(name)) {
+                return; // історія ще завантажується — про це окреме повідомлення
+            }
             Optional<FetchLog> last = fetchLog.findFirstByCollectorOrderByStartedAtDesc(name);
             if (last.isEmpty() || FetchLog.Status.RUNNING.name().equals(last.get().getStatus())) {
                 return;

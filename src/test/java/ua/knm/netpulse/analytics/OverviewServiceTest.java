@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import ua.knm.netpulse.scheduler.PipelineService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -25,6 +27,7 @@ class OverviewServiceTest {
     private FetchLogRepository fetchLog;
     private SignalStore store;
     private OverviewService service;
+    private PipelineService pipeline;
 
     @BeforeEach
     void setUp() {
@@ -37,7 +40,9 @@ class OverviewServiceTest {
         store = mock(SignalStore.class);
         when(fetchLog.findFirstByCollectorOrderByStartedAtDesc(anyString())).thenReturn(Optional.empty());
         when(fetchLog.findFirstByCollectorAndStatusOrderByStartedAtDesc(anyString(), anyString())).thenReturn(Optional.empty());
-        service = new OverviewService(null, null, null, null, null, fetchLog, store, new NetPulseProperties(), human);
+        pipeline = mock(PipelineService.class);
+        when(pipeline.backfilling()).thenReturn(Set.of());
+        service = new OverviewService(null, null, null, null, null, fetchLog, store, new NetPulseProperties(), human, pipeline);
     }
 
     private static FetchLog log(String collector, FetchLog.Status status) {
@@ -80,5 +85,16 @@ class OverviewServiceTest {
         assertThat(w).hasSize(1);
         assertThat(w.get(0).source()).isEqualTo("ATLAS");
         assertThat(w.get(0).text()).endsWith("тимчасово недоступні.").doesNotContain("{0}");
+    }
+
+    @Test
+    void sourceStillLoadingHistoryIsNotReportedAsUnavailable() {
+        when(pipeline.backfilling()).thenReturn(Set.of("ripestat"));
+        when(fetchLog.findFirstByCollectorOrderByStartedAtDesc("ripestat"))
+                .thenReturn(Optional.of(log("ripestat", FetchLog.Status.FAILED)));
+        assertThat(service.warnings(Instant.now())).isEmpty();
+        assertThat(service.loadingText()).contains("90 днів").contains("RIPEstat");
+        when(pipeline.backfilling()).thenReturn(Set.of());
+        assertThat(service.loadingText()).isNull();
     }
 }

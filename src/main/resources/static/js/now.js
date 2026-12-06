@@ -11,7 +11,8 @@
   }
 
   function render(o) {
-    $('warnings').innerHTML = o.warnings.map(w => `<p class="warn-banner">${esc(w.text)}</p>`).join('');
+    $('warnings').innerHTML = (o.loadingText ? `<p class="info-banner">${esc(o.loadingText)}</p>` : '')
+      + o.warnings.map(w => `<p class="warn-banner">${esc(w.text)}</p>`).join('');
     const hero = $('hero');
     hero.className = 'hero st-' + o.country.statusKey + '-border';
     $('summary').innerHTML = `<p class="summary">${esc(o.summaryText)}</p>`

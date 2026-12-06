@@ -208,6 +208,9 @@ select, input[type=text], input[type=datetime-local], input[type=date] { font: i
 .warn-banner { background: #fff6dc; border: 1px solid #ecc64a; color: #5e4500; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;
   display: flex; gap: 8px; align-items: flex-start; }
 .warn-banner::before { content: "⚠"; font-weight: 700; }
+.info-banner { background: #eaf2fd; border: 1px solid #9cc0f0; color: #0d3a75; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;
+  display: flex; gap: 8px; align-items: flex-start; }
+.info-banner::before { content: "⏳"; }
 
 /* ---------- «Як це працює» ---------- */
 .prose { max-width: 860px; }

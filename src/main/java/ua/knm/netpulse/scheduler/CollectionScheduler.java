@@ -41,11 +41,14 @@ public class CollectionScheduler {
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
         registry.ensureEntities();
-        if (props.getScheduler().isBackfill()) {
-            log.info("Starting history backfill ({} days)", props.getHistoryDays());
-            pipeline.runBackfill(false).forEach(r -> log.info("Backfill {}: {} ({} records)", r.collector(), r.status(), r.records()));
-        }
+        // Регулярне оновлення дозволено одразу: колектори, для яких ще вантажиться історія,
+        // конвеєр пропускає сам, а решта оновлюються як зазвичай.
+        List<String> todo = props.getScheduler().isBackfill() ? pipeline.planBackfill(false) : List.of();
         ready.set(true);
+        if (!todo.isEmpty()) {
+            log.info("Starting history backfill ({} days) for {}", props.getHistoryDays(), todo);
+            pipeline.runBackfill(todo).forEach(r -> log.info("Backfill {}: {} ({} records)", r.collector(), r.status(), r.records()));
+        }
     }
 
     @Scheduled(cron = "${netpulse.scheduler.ioda-cron:0 */10 * * * *}", zone = "UTC")
@@ -70,7 +73,7 @@ public class CollectionScheduler {
 
     private void run(List<String> names) {
         if (!ready.get()) {
-            log.debug("Skipping scheduled run of {}: backfill in progress", names);
+            log.debug("Skipping scheduled run of {}: application is starting", names);
             return;
         }
         pipeline.runIncremental(names).forEach(r -> log.info("Scheduled {}: {} ({} records)", r.collector(), r.status(), r.records()));

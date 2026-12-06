@@ -23,6 +23,8 @@ public interface FetchLogRepository extends JpaRepository<FetchLog, Long> {
 
     boolean existsByCollectorAndModeAndStatus(String collector, String mode, String status);
 
+    Optional<FetchLog> findFirstByCollectorAndModeOrderByStartedAtDesc(String collector, String mode);
+
     /**
      * Позначає як FAILED записи, що залишилися в стані RUNNING після аварійної зупинки.
      *
