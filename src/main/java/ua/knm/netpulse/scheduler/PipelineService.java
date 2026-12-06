@@ -49,7 +49,13 @@ public class PipelineService {
     private final FetchLogRepository fetchLog;
     private final NetPulseProperties props;
     private final HealthIndexService health;
-    private final ReentrantLock lock = new ReentrantLock();
+    /** Запис даних у базу (короткі операції). */
+    private final ReentrantLock ingestLock = new ReentrantLock();
+    /**
+     * Виявлення й злиття подій. Окреме блокування: довгий аналіз історії не затримує
+     * запис свіжих даних, тож карта й індекс стану оновлюються під час нього.
+     */
+    private final ReentrantLock analysisLock = new ReentrantLock();
 
     public PipelineService(List<SignalCollector> collectors, IngestService ingest, DetectionService detection,
                            FusionService fusion, AlertService alerts, FetchLogRepository fetchLog, NetPulseProperties props,
@@ -214,14 +220,15 @@ public class PipelineService {
                 Instant earliest = now;
                 for (String n : group) {
                     Instant from = backfillFrom(n, now);
-                    out.add(collectOne(n, from, Instant.now(), "backfill"));
+                    try {
+                        out.add(collectOne(n, from, Instant.now(), "backfill"));
+                    } finally {
+                        // історію записано — джерело одразу повертається до регулярного оновлення
+                        backfilling.remove(n);
+                    }
                     earliest = from.isBefore(earliest) ? from : earliest;
                 }
-                try {
-                    lockedAnalyze(earliest, Instant.now());
-                } finally {
-                    group.forEach(backfilling::remove);
-                }
+                lockedAnalyze(earliest, Instant.now());
             }
         } finally {
             backfilling.removeAll(todo);
@@ -230,11 +237,11 @@ public class PipelineService {
     }
 
     private void lockedAnalyze(Instant from, Instant to) {
-        lock.lock();
+        analysisLock.lock();
         try {
             analyze(from, to);
         } finally {
-            lock.unlock();
+            analysisLock.unlock();
             health.invalidate();
         }
     }
@@ -265,11 +272,11 @@ public class PipelineService {
             // мережеві запити — без блокування, щоб повільне джерело не затримувало інші
             CollectedBatch batch = c.collect(from, to, "backfill".equals(mode));
             int records;
-            lock.lock();
+            ingestLock.lock();
             try {
                 records = ingest.ingest(batch, c.source(), from, to);
             } finally {
-                lock.unlock();
+                ingestLock.unlock();
                 health.invalidate();
             }
             String msg = batch.warnings().isEmpty() ? null
