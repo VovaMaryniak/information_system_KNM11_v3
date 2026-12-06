@@ -35,6 +35,15 @@
     $('active').innerHTML = o.active.length
       ? `<ul class="outage-list">${o.active.slice(0, 8).map(NP.outageItem).join('')}</ul>`
       : `<p class="empty"><span aria-hidden="true">✓</span> ${esc(t('now.active.none'))}</p>`;
+    const deg = o.degraded || [];
+    if (deg.length) {
+      const href = d => d.entityType === 'ASN' ? `/providers?entity=${encodeURIComponent(d.key)}` : `/map?region=${encodeURIComponent(d.key)}`;
+      $('active').insertAdjacentHTML('beforeend', `<h3 class="sub-title">${esc(t('now.degraded.title'))} ${info(t('now.degraded.hint'))}</h3>`
+        + '<ul class="outage-list">' + deg.slice(0, 8).map(d => `<li class="outage-item sev-${esc(d.statusKey)}">`
+          + `<div class="oi-head">${chip(d.statusKey, d.statusLabel)}<a class="oi-title" href="${href(d)}">${esc(d.name)}</a></div>`
+          + (d.mainCause ? `<p class="oi-text">${esc(d.mainCause)}.</p>` : '')
+          + `<p class="research-only muted small">${esc(d.key)} · index=${d.index.toFixed(1)}</p></li>`).join('') + '</ul>');
+    }
   }
 
   function showUpdated() {

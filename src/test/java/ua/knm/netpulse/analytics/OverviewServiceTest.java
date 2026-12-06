@@ -97,4 +97,35 @@ class OverviewServiceTest {
         when(pipeline.backfilling()).thenReturn(Set.of());
         assertThat(service.loadingText()).isNull();
     }
+
+    @Test
+    void degradedListsWorseThanNormalWithoutOutagesWorstFirst() {
+        ResourceBundleMessageSource ms = new ResourceBundleMessageSource();
+        ms.setBasename("messages");
+        ms.setDefaultEncoding("UTF-8");
+        HumanFormatter human = new HumanFormatter(ms, new NetPulseProperties());
+        ua.knm.netpulse.normalizer.EntityRegistry registry = mock(ua.knm.netpulse.normalizer.EntityRegistry.class);
+        NetworkViewService view = mock(NetworkViewService.class);
+        var region = ua.knm.netpulse.domain.EntityType.REGION;
+        var asn = ua.knm.netpulse.domain.EntityType.ASN;
+        when(registry.byType(region)).thenReturn(List.of(
+                new ua.knm.netpulse.domain.MonitoredEntity("UA-71", region, "Черкаська область", "Cherkasy", "UA"),
+                new ua.knm.netpulse.domain.MonitoredEntity("UA-63", region, "Харківська область", "Kharkiv", "UA"),
+                new ua.knm.netpulse.domain.MonitoredEntity("UA-12", region, "Дніпропетровська область", "Dnipro", "UA")));
+        when(registry.byType(asn)).thenReturn(List.of(
+                new ua.knm.netpulse.domain.MonitoredEntity("AS13188", asn, "Тріолан", "Triolan", "UA")));
+        when(view.mainCause(java.util.Map.of("atlas.online", 0.5))).thenReturn("Найбільше впало: датчики");
+        Instant now = Instant.now();
+        var h = java.util.Map.of(
+                "UA-71", new HealthIndexService.Health("UA-71", 65, java.util.Map.of("atlas.online", 0.5), now),
+                "UA-63", new HealthIndexService.Health("UA-63", 98, java.util.Map.of(), now),
+                "AS13188", new HealthIndexService.Health("AS13188", 40, java.util.Map.of(), now));
+        OverviewService s = new OverviewService(null, null, null, view, registry, fetchLog, store, new NetPulseProperties(), human, pipeline);
+        List<OverviewService.Degraded> d = s.degraded(h, List.of());
+        assertThat(d).extracting(OverviewService.Degraded::key).containsExactly("AS13188", "UA-71");
+        assertThat(d.get(0).statusLabel()).isEqualTo("Серйозний збій");
+        assertThat(d.get(1).statusLabel()).isEqualTo("Погіршення");
+        assertThat(d.get(1).mainCause()).isEqualTo("Найбільше впало: датчики");
+        assertThat(d.get(1).entityType()).isEqualTo("REGION");
+    }
 }

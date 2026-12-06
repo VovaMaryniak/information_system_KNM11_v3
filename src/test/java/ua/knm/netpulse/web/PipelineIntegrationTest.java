@@ -227,7 +227,8 @@ class PipelineIntegrationTest {
                 .andExpect(jsonPath("$.summaryText").isNotEmpty())
                 .andExpect(jsonPath("$.country.statusLabel").isNotEmpty())
                 .andExpect(jsonPath("$.lastUpdateText").exists())
-                .andExpect(jsonPath("$.warnings").isArray());
+                .andExpect(jsonPath("$.warnings").isArray())
+                .andExpect(jsonPath("$.degraded").isArray());
     }
 
     @Test

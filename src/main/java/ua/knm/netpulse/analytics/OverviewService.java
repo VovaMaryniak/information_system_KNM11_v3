@@ -47,12 +47,20 @@ public class OverviewService {
     public record SourceWarning(String source, String sourceName, String text, Instant lastData) {
     }
 
+    /**
+     * Територія або провайдер зі станом гіршим за «Норма», для яких ще немає підтвердженого збою
+     * (наприклад, просів лише один показник або падіння триває менше 20 хвилин).
+     */
+    public record Degraded(String key, String name, String entityType, String statusKey, String statusLabel,
+                           double index, String mainCause, String latestText) {
+    }
+
     /** Відповідь для сторінки «Що зараз». */
     public record Overview(Instant generatedAt, String summaryText, String problemsText, int regionsOk,
                            int regionsWithData, StatusCard country, int activeOutages, String activeText,
                            ProviderCard bestProvider, ProviderCard worstProvider, Instant lastUpdate,
                            String lastUpdateText, String lastUpdateExact, List<Dtos.OutageDto> active,
-                           List<SourceWarning> warnings, String loadingText) {
+                           List<SourceWarning> warnings, String loadingText, List<Degraded> degraded) {
     }
 
     /** Колектор → джерело, сигнал «останніх даних», допустима давність успішного запуску. */
@@ -93,6 +101,32 @@ public class OverviewService {
         this.props = props;
         this.human = human;
         this.pipeline = pipeline;
+    }
+
+    /**
+     * Погіршення без підтвердженого збою: області й провайдери зі статусом гіршим за «Норма»,
+     * для яких немає активного збою. Від найгіршого.
+     */
+    List<Degraded> degraded(Map<String, HealthIndexService.Health> h, List<Dtos.OutageDto> active) {
+        Set<String> withOutage = new java.util.HashSet<>();
+        active.forEach(o -> withOutage.add(o.entity()));
+        List<Degraded> out = new ArrayList<>();
+        for (EntityType type : List.of(EntityType.REGION, EntityType.ASN)) {
+            for (MonitoredEntity e : registry.byType(type)) {
+                HealthIndexService.Health x = h.get(e.getKey());
+                if (x == null || withOutage.contains(e.getKey())) {
+                    continue;
+                }
+                HealthStatus st = human.status(x.index());
+                if (st == HealthStatus.OK || st == HealthStatus.NO_DATA) {
+                    continue;
+                }
+                out.add(new Degraded(e.getKey(), e.getNameUk(), type.name(), st.key(), human.label(st), x.index(),
+                        view.mainCause(x.signals()), human.relative(x.latest())));
+            }
+        }
+        out.sort(Comparator.comparingDouble(Degraded::index).thenComparing(Degraded::key));
+        return out;
     }
 
     /**
@@ -185,7 +219,8 @@ public class OverviewService {
         return new Overview(now, summary, problemsText, ok, withData, country, active.size(),
                 active.isEmpty() ? human.msg("now.card.active.none") : human.count(active.size(), "outage"),
                 best, worst, lastUpdate, lastUpdate == null ? "—" : human.relative(lastUpdate),
-                lastUpdate == null ? "—" : human.dateTime(lastUpdate), active, warnings(now), loading);
+                lastUpdate == null ? "—" : human.dateTime(lastUpdate), active, warnings(now), loading,
+                degraded(h, active));
     }
 
     private static double index(Map<String, HealthIndexService.Health> h, String key) {
