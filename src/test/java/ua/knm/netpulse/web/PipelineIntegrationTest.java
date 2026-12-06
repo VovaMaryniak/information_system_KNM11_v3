@@ -201,6 +201,10 @@ class PipelineIntegrationTest {
                 .andExpect(content().string(containsString("FeatureCollection")));
         mvc.perform(get("/")).andExpect(status().isOk()).andExpect(view().name("now"))
                 .andExpect(content().string(containsString("Що зараз")));
+        mvc.perform(get("/map")).andExpect(status().isOk()).andExpect(view().name("map"))
+                .andExpect(content().string(containsString("Карта стану зв’язку")));
+        mvc.perform(get("/api/map")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.entities[0].nameLocative").isNotEmpty());
         mvc.perform(get("/dashboard")).andExpect(status().is3xxRedirection());
         mvc.perform(get("/events/" + id)).andExpect(status().is3xxRedirection());
         mvc.perform(get("/api/overview")).andExpect(status().isOk())

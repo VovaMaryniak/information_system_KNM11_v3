@@ -6,6 +6,7 @@
   --ok: #2e9e4f; --degraded: #f2c230; --serious: #ef7d22; --down: #d32f2f; --nodata: #c3c9d1;
   --radius: 10px; --shadow: 0 1px 3px rgba(15, 42, 74, .08), 0 1px 2px rgba(15, 42, 74, .04);
 }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; background: var(--bg);
@@ -112,9 +113,16 @@ select, input[type=text], input[type=datetime-local], input[type=date] { font: i
 .dot-on { background: #1b6e35; border: 1px solid #fff; box-shadow: 0 0 0 1px #1b6e35; }
 .dot-off { background: var(--down); border: 1px solid #3a0000; }
 .np-tooltip { font-size: 13px; line-height: 1.45; }
-.player { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-.player input[type=range] { flex: 1; min-width: 160px; accent-color: var(--navy); }
-.player-time { font-weight: 600; min-width: 190px; }
+.player { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.player-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.player input[type=range] { flex: 1; min-width: 160px; accent-color: var(--navy); height: 28px; }
+.player-time { margin: 0; }
+.lead { font-size: 1.05rem; max-width: 70ch; margin: 0 0 8px; }
+.panel-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+.btn-link { background: none; border: none; color: var(--accent); text-decoration: underline; padding: 4px 0; cursor: pointer; font: inherit; }
+.chart-title { margin: 14px 0 6px; font-size: 1.05rem; }
+.region-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.grid-map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 /* ---------- графіки ---------- */
 .chart-wrap { position: relative; height: 320px; }

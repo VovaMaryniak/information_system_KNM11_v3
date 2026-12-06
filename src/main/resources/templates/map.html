@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{layout :: head(#{nav.map})}"></head>
+<body>
+<header th:replace="~{layout :: header('map')}"></header>
+<main id="main" class="page">
+    <h1 th:text="#{map.title}">Карта стану зв’язку</h1>
+    <p class="lead" th:text="#{map.lead}"></p>
+
+    <div class="grid-2 grid-map">
+        <section class="card" aria-labelledby="playerTitle">
+            <h2 id="playerTitle"><span th:text="#{map.player.title}"></span>
+                <button type="button" class="info" th:attr="data-tip=#{map.player.hint},aria-label=#{common.info}">ⓘ</button></h2>
+            <div id="map" class="map tall"></div>
+            <div class="player" id="player">
+                <div id="playerPeriod"></div>
+                <div class="player-row">
+                    <button type="button" class="btn" id="btnPlay" th:attr="aria-label=#{map.player.play}" th:text="'▶ ' + #{map.player.play}"></button>
+                    <input type="range" id="slider" min="0" max="100" value="100" th:attr="aria-label=#{map.player.range}">
+                    <button type="button" class="btn" id="btnNow" th:text="#{map.player.now}"></button>
+                </div>
+                <p class="player-time" aria-live="polite"><span th:text="#{map.player.label}"></span>: <b id="playerTime"></b></p>
+            </div>
+            <div id="legend"></div>
+        </section>
+
+        <section class="card" aria-labelledby="regionTitle" id="regionPanel">
+            <div class="panel-head">
+                <h2 id="regionTitle"></h2>
+                <button type="button" class="btn btn-link" id="btnAll" hidden th:text="#{map.region.backToAll}"></button>
+            </div>
+            <div id="regionStatus" aria-live="polite"></div>
+            <div id="chartPeriod"></div>
+            <h3 id="chartTitle" class="chart-title"></h3>
+            <div id="chart"></div>
+            <h3 id="regionOutagesTitle" th:text="#{map.region.outages}">Збої в цій області</h3>
+            <ul id="regionOutages" class="outage-list"></ul>
+        </section>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{/js/map.js}"></script>
+</body>
+</html>
