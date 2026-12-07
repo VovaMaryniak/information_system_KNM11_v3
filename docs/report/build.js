@@ -133,6 +133,8 @@ function render(blocks) {
     else if (b.table) out.push(...table(b.table));
     else if (b.fig) out.push(...figure(b.fig));
     else if (b.abbr) out.push(...abbr(b.abbr));
+    else if (b.sources) b.sources.forEach((t, i) => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED,
+      indent: {firstLine: INDENT}, children: [new TextRun(`${i + 1}. ${t}`)]})));
   }
   return out;
 }
@@ -174,11 +176,30 @@ const contentDir = path.join(__dirname, 'content');
 const blocks = fs.readdirSync(contentDir).filter(f => f.endsWith('.js')).sort()
   .flatMap(f => require(path.join(contentDir, f)));
 
+// Посилання [@ключ; @ключ2] → [1, 2] у порядку першої появи; невідомий ключ — помилка збирання
+const SOURCES = require('./sources');
+const order = [];
+function cite(text) {
+  return text.replace(/\[(@[^\]]+)\]/g, (_, keys) => '[' + keys.split(/;\s*/).map(k => {
+    const key = k.trim().replace(/^@/, '');
+    if (!SOURCES[key]) throw new Error('Unknown source: ' + key);
+    if (!order.includes(key)) order.push(key);
+    return order.indexOf(key) + 1;
+  }).join(', ') + ']');
+}
+const deep = v => typeof v === 'string' ? cite(v) : Array.isArray(v) ? v.map(deep)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'file' ? x : deep(x)])) : v;
+const cited = deep(blocks);
+const sourceBlocks = [{h1: 'СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ'}, {sources: order.map(k => SOURCES[k])}];
+const unused = Object.keys(SOURCES).filter(k => !order.includes(k));
+if (unused.length) console.warn('Sources not cited yet:', unused.join(', '));
+
 const body = [
   ...titlePage(),
   new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [new TextRun('ЗМІСТ')]}),
   new TableOfContents('Зміст', {hyperlink: true, headingStyleRange: '1-2'}),
-  ...render(blocks),
+  ...render(cited),
+  ...render(sourceBlocks),
 ];
 
 const doc = new Document({
