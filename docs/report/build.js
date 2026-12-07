@@ -39,17 +39,27 @@ const PLACEHOLDER = /\{\{[^}]*\}\}/g;
 /** Розбирає **жирний** текст і [заглушки] (підсвічуються жовтим) на фрагменти TextRun. */
 function runs(text, base = {}) {
   const out = [];
+  // Індекси у тексті: x_{i} та x^{2} -> підрядкові/надрядкові символи
+  const push = r => {
+    const re = /([_^])\{([^}]*)\}/g; let last = 0, m;
+    while ((m = re.exec(r.text))) {
+      if (m.index > last) out.push(new TextRun({...r, text: r.text.slice(last, m.index)}));
+      out.push(new TextRun({...r, text: m[2], subScript: m[1] === '_', superScript: m[1] === '^'}));
+      last = re.lastIndex;
+    }
+    if (last < r.text.length) out.push(new TextRun({...r, text: r.text.slice(last)}));
+  };
   text.split(/(\*\*[^*]+\*\*)/).forEach(part => {
     if (!part) return;
     const bold = part.startsWith('**');
     const t = bold ? part.slice(2, -2) : part;
     let last = 0;
     for (const m of t.matchAll(PLACEHOLDER)) {
-      if (m.index > last) out.push(new TextRun({text: t.slice(last, m.index), bold, ...base}));
+      if (m.index > last) push({text: t.slice(last, m.index), bold, ...base});
       out.push(new TextRun({text: '[' + m[0].slice(2, -2) + ']', bold, highlight: 'yellow', ...base}));
       last = m.index + m[0].length;
     }
-    if (last < t.length) out.push(new TextRun({text: t.slice(last), bold, ...base}));
+    if (last < t.length) push({text: t.slice(last), bold, ...base});
   });
   return out;
 }
@@ -63,7 +73,7 @@ const para = (text, opts = {}) => new Paragraph({
 
 const center = (text, opts = {}) => new Paragraph({alignment: AlignmentType.CENTER, ...opts, children: runs(text, opts.run)});
 
-function cell(text, width, header) {
+function cell(text, width, header, keep) {
   return new TableCell({
     width: {size: width, type: WidthType.DXA},
     verticalAlign: VerticalAlign.CENTER,
@@ -71,6 +81,7 @@ function cell(text, width, header) {
     margins: {top: 40, bottom: 40, left: 90, right: 90},
     children: [new Paragraph({
       alignment: header ? AlignmentType.CENTER : AlignmentType.LEFT,
+      keepNext: keep || undefined,
       spacing: {line: 240, lineRule: LineRuleType.AUTO},
       children: runs(text, {size: TABLE_SIZE, bold: header || undefined}),
     })],
@@ -82,6 +93,8 @@ function table({caption, widths, header, rows}) {
   const w = widths.map(x => Math.floor(x * scale));
   const total = w.reduce((a, b) => a + b, 0);
   const border = {style: BorderStyle.SINGLE, size: 4, color: '000000'};
+  // Короткі таблиці не розриваються між сторінками
+  const keep = rows.length <= 14;
   return [
     new Paragraph({keepNext: true, spacing: {before: 120}, children: runs(caption)}),
     new Table({
@@ -89,8 +102,8 @@ function table({caption, widths, header, rows}) {
       columnWidths: w,
       borders: {top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border},
       rows: [
-        new TableRow({tableHeader: true, children: header.map((h, i) => cell(h, w[i], true))}),
-        ...rows.map(r => new TableRow({cantSplit: true, children: r.map((c, i) => cell(c, w[i], false))})),
+        new TableRow({tableHeader: true, children: header.map((h, i) => cell(h, w[i], true, keep))}),
+        ...rows.map((r, k) => new TableRow({cantSplit: true, children: r.map((c, i) => cell(c, w[i], false, keep && k < rows.length - 1))})),
       ],
     }),
     new Paragraph({spacing: {after: 0}, children: []}),
@@ -108,6 +121,42 @@ function figure({file, width, caption}) {
       children: [new ImageRun({type: 'png', data: buf, transformation: {width: wPx, height: hPx}})]}),
     center(caption, {spacing: {after: 120}}),
   ];
+}
+
+/** Формула: розмітка x_{i}, x^{2}, x_i; курсив; номер (4.1) праворуч. */
+function mathRuns(src, size = SIZE) {
+  const out = [];
+  const re = /([_^])(\{[^}]*\}|.)/g;
+  let last = 0, m;
+  const plain = t => t && out.push(new TextRun({text: t, italics: true, size}));
+  while ((m = re.exec(src))) {
+    plain(src.slice(last, m.index));
+    const t = m[2].startsWith('{') ? m[2].slice(1, -1) : m[2];
+    out.push(new TextRun({text: t, italics: true, size, subScript: m[1] === '_', superScript: m[1] === '^'}));
+    last = re.lastIndex;
+  }
+  plain(src.slice(last));
+  return out;
+}
+
+function equation({eq, n}) {
+  // Рядок без номера (перший рядок довгої формули) тримається разом із наступним
+  return new Paragraph({
+    tabStops: [{type: 'center', position: Math.round(TEXT_W / 2)}, {type: 'right', position: TEXT_W}],
+    spacing: {before: 60, after: 60},
+    keepLines: true,
+    keepNext: !n,
+    children: [new TextRun('\t'), ...mathRuns(eq), new TextRun(n ? '\t(' + n + ')' : '')],
+  });
+}
+
+/** «де …» — пояснення позначень формули. */
+function where(items) {
+  return items.map(([sym, desc], i) => new Paragraph({
+    alignment: AlignmentType.JUSTIFIED,
+    indent: {left: INDENT + 567, hanging: 567},
+    children: [new TextRun(i === 0 ? 'де ' : ''), ...mathRuns(sym), ...runs(' – ' + desc + (i === items.length - 1 ? '.' : ';'))],
+  }));
 }
 
 function abbr(items) {
@@ -137,6 +186,8 @@ function render(blocks) {
     else if (b.table) out.push(...table(b.table));
     else if (b.fig) out.push(...figure(b.fig));
     else if (b.abbr) out.push(...abbr(b.abbr));
+    else if (b.eq) out.push(equation(b));
+    else if (b.where) out.push(...where(b.where));
     else if (b.sources) b.sources.forEach((t, i) => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED,
       indent: {firstLine: INDENT}, children: [new TextRun(`${i + 1}. ${t}`)]})));
   }

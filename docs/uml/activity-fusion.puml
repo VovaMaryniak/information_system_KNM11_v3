@@ -1,0 +1,35 @@
+@startuml activity-fusion
+skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
+skinparam ActivityBackgroundColor #F4F6FA
+skinparam ActivityBorderColor #33415C
+start
+:Вхід: аномалії джерел (source_event)
+за вікно, детектор D, стратегія F;
+:Згрупувати аномалії за сутністю;
+:Упорядкувати за часом початку;
+repeat
+  :Взяти наступну аномалію e;
+  if (e перетинається з поточним кластером c
+з допуском τ = 30 хв?) then (так)
+    :Додати e до c,
+    розширити інтервал c;
+  else (ні)
+    :Закрити c, почати новий кластер з e;
+  endif
+repeat while (є ще аномалії?) is (так) not (ні)
+:Для кожного кластера: Nsrc, Nsig, глибина,
+тривалість, відключені зонди, перше джерело;
+if (кластер приймається стратегією F?) then (так)
+  :Обчислити достовірність C;
+  :Сформувати подію з ключем
+  F|D|сутність|початок;
+  :Зберегти подію і внески джерел
+  (outage_event, event_contribution) — upsert;
+else (ні)
+  :Відкинути кластер;
+endif
+:Перевірити умови сповіщення
+(глибина > 30 %, C ≥ 0,6);
+stop
+@enduml
