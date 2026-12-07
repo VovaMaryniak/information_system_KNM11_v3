@@ -1,7 +1,8 @@
 @startuml components
-!pragma layout smetana
 skinparam defaultFontName DejaVu Sans
 skinparam componentStyle rectangle
+left to right direction
+skinparam dpi 140
 cloud "IODA v2 API" as IODA
 cloud "RIPE Atlas API" as ATLAS
 cloud "RIPEstat Data API" as RIPE
@@ -34,6 +35,7 @@ package "UA-NetPulse (Spring Boot)" {
     [PipelineService] as PS
   }
   package "analytics" {
+    [OverviewService\nNetworkViewService] as OV
     [HealthIndexService] as HI
     [OutageAnalyticsService] as OA
     [AlertService] as AL
@@ -42,6 +44,10 @@ package "UA-NetPulse (Spring Boot)" {
   package "web" {
     [REST контролери\n/api/**] as REST
     [DashboardController\n(Thymeleaf)] as UI
+  }
+  package "admin" {
+    [AdminController] as ADM
+    [BackupService\n(BACKUP TO, щодня)] as BK
   }
   package "experiments" {
     [ExperimentCli /\nExperimentRunner] as EXP
@@ -84,6 +90,11 @@ DS --> JPA
 FS --> JPA
 SST --> DB
 JPA --> DB
+REST --> OV
+OV --> HI
+BR --> ADM
+ADM --> BK
+BK --> DB
 REST --> HI
 REST --> OA
 REST --> EX

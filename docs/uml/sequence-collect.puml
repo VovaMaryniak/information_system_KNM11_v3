@@ -1,5 +1,6 @@
 @startuml sequence-collect
 skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
 autonumber
 participant "CollectionScheduler\n/ OpsController" as SCH
 participant PipelineService as PS
@@ -7,44 +8,36 @@ participant "SignalCollector\n(IODA/Atlas/RIPEstat)" as C
 participant ApiHttpClient as H
 participant "Зовнішнє API" as API
 participant IngestService as IS
-participant SignalStore as ST
-participant DetectionService as DS
-participant FusionService as FS
-participant AlertService as AL
+participant "DetectionService\nFusionService\nAlertService" as AN
 database "БД" as DB
 
-SCH -> PS : runIncremental(["ioda","atlas","atlas-ping","ripestat"])
+SCH -> PS : runIncremental([колектор])
 activate PS
-PS -> PS : lock.tryLock()
-loop для кожного колектора
-  PS -> DB : fetch_log(status=RUNNING)
-  PS -> C : collect(from, to, false)
-  activate C
-  loop сутності × сигнали
-    C -> H : getJson(uri)
-    H -> H : throttle() (мін. інтервал)
-    H -> API : HTTPS GET (тайм-аути)
-    alt 5xx / 429 / тайм-аут
-      H -> API : повтор (експоненційна затримка)
-    end
-    API --> H : JSON
-    H --> C : JsonNode
+PS -> DB : вікно = кінець останнього\nуспішного збору − 3 год
+PS -> DB : fetch_log(RUNNING)
+PS -> C : collect(from, to)
+activate C
+loop сутності × сигнали
+  C -> H : getJson(uri)
+  H -> H : пауза між запитами\n(250–500 мс)
+  H -> API : HTTPS GET (тайм-аути 10/60 с)
+  alt 5xx / 429 / тайм-аут
+    H -> API : до 4 спроб з експоненційною затримкою
   end
-  C --> PS : CollectedBatch
-  deactivate C
-  PS -> IS : ingest(batch, source, from, to)
-  IS -> IS : нормалізація сутностей,\nзонд → область (JTS),\nвирівнювання до 10 хв
-  IS -> ST : upsert(signal_point) — MERGE / ON CONFLICT
-  ST -> DB
-  PS -> DB : fetch_log(OK | FAILED, records, requests)
-  note right : помилка одного джерела\nне зупиняє інші
+  API --> H : JSON
+  H --> C : JsonNode
 end
-PS -> DS : detect(from − 8 діб, to, усі детектори)
-DS -> DB : source_event (upsert)
-PS -> FS : recompute(from, to, 4 детектори × 3 стратегії)
-FS -> FS : кластеризація (±30 хв / IoU),\nстратегія, confidence
-FS -> DB : outage_event + event_contribution (upsert за eventKey)
-PS -> AL : evaluate()
-AL -> DB : alert (глибина > 30 %, C ≥ 0.6)
+C --> PS : CollectedBatch
+deactivate C
+note over PS : мережеві запити — без блокування;\nзапис і аналіз — під окремими блокуваннями
+PS -> IS : ingest(batch) [ingestLock]
+IS -> IS : сутності, зонд → область (JTS),\nсітка 10 хв, базовий рівень
+IS -> DB : upsert signal_point
+PS -> DB : fetch_log(OK | FAILED, requests, records)
+PS -> AN : analyze(останні 2 доби) [analysisLock]
+AN -> DB : source_event (4 детектори)
+AN -> DB : outage_event + event_contribution\n(4 детектори × 3 стратегії)
+AN -> DB : alert
+PS -> PS : скинути кеш індексу стану
 deactivate PS
 @enduml

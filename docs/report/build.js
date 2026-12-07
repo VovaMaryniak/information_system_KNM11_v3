@@ -121,7 +121,11 @@ function abbr(items) {
 function render(blocks) {
   const out = [];
   for (const b of blocks) {
-    if (b.h1) out.push(new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [new TextRun(b.h1)]}));
+    if (b.h1) {
+      out.push(new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, spacing: b.sub ? {after: 0} : undefined,
+        children: [new TextRun(b.h1)]}));
+      if (b.sub) out.push(center('**' + b.sub + '**', {spacing: {after: 240}}));
+    }
     else if (b.h2) out.push(new Paragraph({heading: HeadingLevel.HEADING_2, children: [new TextRun(b.h2)]}));
     else if (b.p) out.push(para(b.p));
     else if (b.list) b.list.forEach(t => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED, numbering: {reference: 'dash', level: 0}, children: runs(t)})));
@@ -173,8 +177,11 @@ function titlePage() {
 }
 
 const contentDir = path.join(__dirname, 'content');
-const blocks = fs.readdirSync(contentDir).filter(f => f.endsWith('.js')).sort()
-  .flatMap(f => require(path.join(contentDir, f)));
+// Файли розділів (00-…, 01-…) ідуть перед списком джерел, додатки (app-…) — після нього
+const files = fs.readdirSync(contentDir).filter(f => f.endsWith('.js')).sort();
+const load = list => list.flatMap(f => require(path.join(contentDir, f)));
+const blocks = load(files.filter(f => !f.startsWith('app-')));
+const appendices = load(files.filter(f => f.startsWith('app-')));
 
 // Посилання [@ключ; @ключ2] → [1, 2] у порядку першої появи; невідомий ключ — помилка збирання
 const SOURCES = require('./sources');
@@ -190,6 +197,7 @@ function cite(text) {
 const deep = v => typeof v === 'string' ? cite(v) : Array.isArray(v) ? v.map(deep)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'file' ? x : deep(x)])) : v;
 const cited = deep(blocks);
+const citedApp = deep(appendices);
 const sourceBlocks = [{h1: 'СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ'}, {sources: order.map(k => SOURCES[k])}];
 const unused = Object.keys(SOURCES).filter(k => !order.includes(k));
 if (unused.length) console.warn('Sources not cited yet:', unused.join(', '));
@@ -200,6 +208,7 @@ const body = [
   new TableOfContents('Зміст', {hyperlink: true, headingStyleRange: '1-2'}),
   ...render(cited),
   ...render(sourceBlocks),
+  ...render(citedApp),
 ];
 
 const doc = new Document({

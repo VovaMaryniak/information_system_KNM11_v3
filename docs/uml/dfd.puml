@@ -1,0 +1,43 @@
+@startuml dfd
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
+skinparam rectangle {
+  BackgroundColor #F4F6FA
+  BorderColor #33415C
+}
+skinparam usecase {
+  BackgroundColor #FFF6CC
+  BorderColor #8A6D00
+}
+
+rectangle "IODA,\nRIPE Atlas,\nRIPEstat" as EXT
+usecase "1\nЗбір даних" as P1
+usecase "2\nНормалізація\nі вирівнювання" as P2
+usecase "3\nВиявлення\nаномалій" as P3
+usecase "4\nЗлиття подій,\nдостовірність" as P4
+usecase "5\nАналітика:\nіндекс стану,\nрейтинги" as P5
+usecase "6\nПодання:\nREST API,\nвебінтерфейс" as P6
+rectangle "Користувач /\nдослідник" as U
+database "D1 monitored_entity,\nprobe, probe_status_event" as D1
+database "D2 signal_point" as D2
+database "D3 source_event" as D3
+database "D4 outage_event,\nevent_contribution, alert" as D4
+database "D5 fetch_log" as D5
+EXT --> P1 : JSON
+P1 --> D5 : журнал запусків
+P1 --> P2 : сирі ряди, зонди
+P2 --> D1 : сутності, зонди
+P2 --> D2 : ряди на сітці 10 хв
+D2 --> P3 : ряди + базовий рівень
+P3 --> D3 : інтервали аномалій
+D3 --> P4 : аномалії джерел
+P4 --> D4 : події, внески
+D2 --> P5
+D4 --> P5
+D1 --> P5
+P5 --> P6 : стан, статистика
+D4 --> P6
+P6 --> U : сторінки, JSON,\nCSV, GeoJSON
+U --> P6 : фільтри, метод
+@enduml

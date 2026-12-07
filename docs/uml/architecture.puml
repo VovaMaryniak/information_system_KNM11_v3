@@ -1,0 +1,52 @@
+@startuml architecture
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam rectangle {
+  BackgroundColor #F4F6FA
+  BorderColor #33415C
+}
+actor "Користувач /\nдослідник" as U
+package "Шар подання (web, admin)" {
+  [Вебінтерфейс\nThymeleaf + Leaflet + Chart.js] as UI
+  [REST API /api/**\n(OpenAPI, Swagger UI)] as API
+  [Обслуговування:\nручний збір, резервні копії] as ADM
+}
+package "Шар аналітики (analytics)" {
+  [Індекс стану, зведення,\nрейтинги, теплова карта,\nсповіщення, експорт] as AN
+}
+package "Шар обробки" {
+  [Виявлення аномалій (detection)\nпоріг · robust-z · CUSUM · STL] as DET
+  [Злиття подій (fusion)\nunion · majority · weighted] as FUS
+  [Нормалізація (normalizer)\nсутності · JTS · сітка 10 хв ·\nбазовий рівень] as NORM
+}
+package "Шар збору (collector, scheduler)" {
+  [Планувальник і конвеєр\n(Scheduler, PipelineService)] as SCH
+  [Колектори IODA · Atlas · RIPEstat\n(HTTP-клієнт: тайм-аути, повтори, паузи)] as COL
+}
+package "Шар даних (repository)" {
+  database "PostgreSQL / H2\nсхема Flyway" as DB
+}
+[Модуль експериментів\n(CLI, знімки, метрики)] as EXP
+cloud "Відкриті API:\nIODA, RIPE Atlas, RIPEstat" as EXT
+
+U --> UI
+U --> API
+UI --> API
+API --> AN
+ADM --> SCH
+ADM --> DB
+AN --> DB
+SCH --> COL
+COL --> EXT
+COL --> NORM
+NORM --> DB
+SCH --> DET
+DET --> FUS
+DET --> DB
+FUS --> DB
+EXP --> DB
+EXP --> DET
+@enduml

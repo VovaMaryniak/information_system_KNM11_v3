@@ -1,0 +1,30 @@
+@startuml deployment
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
+node "Клієнтський пристрій" {
+  artifact "Браузер\n(HTML, CSS, JS,\nLeaflet, Chart.js)" as BR
+}
+node "Сервер (Docker Compose)" {
+  node "Контейнер app\n(eclipse-temurin:21-jre)" {
+    artifact "app.jar\nSpring Boot :8083" as APP
+  }
+  node "Контейнер db\n(postgres:16)" {
+    database "netpulse" as PG
+  }
+  folder "Томи: data/,\nresults/" as VOL
+}
+cloud "Інтернет" {
+  node "IODA API" as IODA
+  node "RIPE Atlas API" as ATLAS
+  node "RIPEstat API" as RIPE
+  node "Тайли карти\n(OpenStreetMap)" as OSM
+}
+BR --> APP : HTTP(S)
+BR --> OSM : HTTPS (тайли)
+APP --> PG : JDBC :5432
+APP --> VOL : знімки, результати
+APP --> IODA : HTTPS GET
+APP --> ATLAS : HTTPS GET
+APP --> RIPE : HTTPS GET
+@enduml

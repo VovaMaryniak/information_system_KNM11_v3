@@ -8,6 +8,11 @@
 | Діаграма послідовності: збір і аналіз | `uml/sequence-collect.puml` → `img/sequence-collect.png` |
 | Діаграма послідовності: експерименти | `uml/sequence-experiment.puml` → `img/sequence-experiment.png` |
 | ER-діаграма БД | `uml/er.puml` → `img/er.png` (схема: `src/main/resources/db/migration/V1__init.sql`) |
+| Архітектура за шарами | `uml/architecture.puml` → `img/architecture.png` |
+| Контекстна діаграма | `uml/context.puml` → `img/context.png` |
+| Діаграма потоків даних | `uml/dfd.puml` → `img/dfd.png` |
+| Діаграма розгортання | `uml/deployment.puml` → `img/deployment.png` |
+| Курсова робота (чернетка) | `report/kursova.docx`, генерується `node docs/report/build.js` |
 | Методи, формули, псевдокод | `methods.md` |
 | Таблиці й графіки експериментів | `../results/summary.md`, `../results/*.csv`, `../results/*.png` |
 | UX-аудит і план переробки інтерфейсу | `ux-audit.md` |
@@ -17,7 +22,7 @@
 Архітектурна діаграма в Mermaid міститься в кореневому `README.md`.
 
 PNG перегенеровуються командою з каталогу `docs/` (потрібен
-`plantuml.jar`; Graphviz не потрібен, бо використовується розкладка smetana):
+`plantuml.jar`; більшість діаграм використовує вбудовану розкладку smetana, а `components.puml` — Graphviz):
 
 ```bash
 java -jar plantuml.jar -tpng -o ../img uml/*.puml
