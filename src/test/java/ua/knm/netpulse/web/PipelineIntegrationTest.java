@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Повний цикл на синтетичних даних без мережі: нормалізація → збереження → виявлення →
  * злиття → сповіщення → REST API → знімок → експерименти.
  */
-@SpringBootTest
+@SpringBootTest(properties = "netpulse.backup.dir=target/test-backup")
 @AutoConfigureMockMvc
 @ActiveProfiles("offline")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -245,6 +245,22 @@ class PipelineIntegrationTest {
         mvc.perform(post("/api/collect").param("source", "bogus")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/collect").param("source", "ioda").param("mode", "weird")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/snapshot").param("days", "0")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Order(4)
+    void backupEndpoints() throws Exception {
+        // БД у пам'яті (профіль offline): копіювати нічого — 501 із поясненням;
+        // створення копій файлової H2 перевіряє BackupServiceTest
+        mvc.perform(get("/api/admin/backups")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.supported").value(false))
+                .andExpect(jsonPath("$.files").isEmpty());
+        mvc.perform(post("/api/admin/backup")).andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.detail", containsString("pg_dump")));
+        mvc.perform(get("/api/admin/backups/netpulse-2026-12-07-0330.zip")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/backups/netpulse-..zip")).andExpect(status().isNotFound());
+        mvc.perform(get("/research")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"backup\"")));
     }
 
     @Test

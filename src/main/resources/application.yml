@@ -121,3 +121,9 @@ netpulse:
     zone: Europe/Kyiv
     # Каталог результатів експериментів для сторінки «Для дослідника»
     results-dir: results
+  # Резервні копії бази H2: щодня о 03:30 за Києвом, зберігаються останні keep копій
+  backup:
+    enabled: true
+    dir: data/backup
+    cron: "0 30 3 * * *"
+    keep: 5

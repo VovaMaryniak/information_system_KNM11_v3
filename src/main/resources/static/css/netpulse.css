@@ -290,3 +290,7 @@ body.research-mode td.research-only, body.research-mode th.research-only { displ
 @media (max-width: 420px) {
   .cards, .cards.six { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------------------------------------------------------------- обслуговування (збір, резервні копії) */
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.admin-actions p { margin: 6px 0 0; max-width: 420px; }

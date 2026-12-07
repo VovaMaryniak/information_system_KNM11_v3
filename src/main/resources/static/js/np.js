@@ -173,7 +173,16 @@ const NP = (() => {
   }
 
   async function get(url) {
-    const r = await fetch(url, {headers: {Accept: 'application/json, application/geo+json'}});
+    return request(url, {headers: {Accept: 'application/json, application/geo+json'}});
+  }
+
+  /** POST для службових дій (ручний збір, резервна копія). */
+  async function post(url) {
+    return request(url, {method: 'POST', headers: {Accept: 'application/json'}});
+  }
+
+  async function request(url, init) {
+    const r = await fetch(url, init);
     if (!r.ok) {
       let msg = r.status + ' ' + r.statusText;
       try { const j = await r.json(); msg = j.detail || msg; } catch (e) { /* відповідь не JSON */ }
@@ -454,6 +463,6 @@ const NP = (() => {
   }
 
   return {t, plural, count, esc, time, dateTime, relative, axisLabel, COLORS, statusKeyOf, chip, confidence, legend,
-    statusRange, info, loading, empty, fail, get, qs, PERIODS, periodBar, periodRange, iso, researchMode, setResearchMode,
+    statusRange, info, loading, empty, fail, get, post, qs, PERIODS, periodBar, periodRange, iso, researchMode, setResearchMode,
     signalChart, regionMap, entityType, outageItem, timeTicks, cfg: CFG};
 })();

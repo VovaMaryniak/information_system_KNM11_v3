@@ -95,6 +95,43 @@
     } catch (e) { NP.fail($('experiments'), e, loadExperiments); }
   }
 
+  const adminError = e => t('common.error', e.message);
+  const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + '\u00A0МБ' : Math.max(1, Math.round(b / 1024)) + '\u00A0КБ';
+
+  async function collect() {
+    $('collect').disabled = true;
+    try {
+      const j = await NP.post('/api/collect?source=all');
+      $('collectMsg').textContent = t('research.collect.started', j.message || j.status);
+    } catch (e) { $('collectMsg').textContent = adminError(e); }
+    setTimeout(() => { $('collect').disabled = false; loadLog(); }, 5000);
+  }
+
+  async function backup() {
+    $('backup').disabled = true;
+    $('backupMsg').textContent = t('admin.backup.running');
+    try {
+      const f = await NP.post('/api/admin/backup');
+      $('backupMsg').textContent = t('admin.backup.done', f.name, fmtSize(f.sizeBytes));
+      loadBackups();
+    } catch (e) {
+      $('backupMsg').textContent = e.status === 501 ? t('admin.backup.unsupported') : adminError(e);
+    }
+    $('backup').disabled = false;
+  }
+
+  async function loadBackups() {
+    try {
+      const x = await NP.get('/api/admin/backups');
+      if (!x.supported) { $('backup').disabled = true; NP.empty($('backups'), t('admin.backup.unsupported')); return; }
+      if (!x.files.length) { NP.empty($('backups'), t('admin.backups.none')); return; }
+      $('backups').innerHTML = '<table class="tbl tbl-compact"><thead><tr>'
+        + [t('admin.backups.file'), t('admin.backups.size'), t('admin.backups.created')].map(h => `<th scope="col">${esc(h)}</th>`).join('')
+        + '</tr></thead><tbody>' + x.files.map(f => `<tr><td><a class="mono" href="/api/admin/backups/${encodeURIComponent(f.name)}" download>${esc(f.name)}</a></td>`
+          + `<td>${fmtSize(f.sizeBytes)}</td><td>${esc(NP.dateTime(f.createdAt))}</td></tr>`).join('') + '</tbody></table>';
+    } catch (e) { $('backups').innerHTML = `<p class="muted">${esc(adminError(e))}</p>`; }
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
     const tg = $('researchToggle');
     tg.checked = NP.researchMode();
@@ -103,15 +140,8 @@
     $('to').value = utcInput(now);
     $('from').value = utcInput(now - 7 * DAY);
     $('apply').addEventListener('click', () => { loadEvents(); loadRaw(); });
-    $('collect').addEventListener('click', async () => {
-      $('collect').disabled = true;
-      try {
-        const r = await fetch('/api/collect?source=all', {method: 'POST'});
-        const j = await r.json();
-        $('collectMsg').textContent = t('research.collect.started', j.message || j.status);
-      } catch (e) { $('collectMsg').textContent = t('common.error', e.message); }
-      setTimeout(() => { $('collect').disabled = false; loadLog(); }, 5000);
-    });
+    if ($('collect')) $('collect').addEventListener('click', collect);
+    if ($('backup')) { $('backup').addEventListener('click', backup); loadBackups(); }
     try {
       const cat = await NP.get('/api/signals/catalog');
       $('rawSignal').innerHTML = cat.map(s => `<option value="${esc(s.key)}">${esc(s.key)} — ${esc(s.label)}</option>`).join('');

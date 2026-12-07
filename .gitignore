@@ -4,3 +4,4 @@ data/db/
 .idea/
 *.iml
 .vscode/
+data/backup/

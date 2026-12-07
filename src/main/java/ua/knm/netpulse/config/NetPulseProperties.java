@@ -29,6 +29,7 @@ public class NetPulseProperties {
     private final Detection detection = new Detection();
     private final Alerts alerts = new Alerts();
     private final Ui ui = new Ui();
+    private final Backup backup = new Backup();
 
     /** Провайдер з довідника. */
     public static class ProviderConfig {
@@ -272,4 +273,22 @@ public class NetPulseProperties {
     public Detection getDetection() { return detection; }
     public Alerts getAlerts() { return alerts; }
     public Ui getUi() { return ui; }
+    public Backup getBackup() { return backup; }
+
+    /** Резервні копії бази H2 (для PostgreSQL — засобами СУБД, pg_dump). */
+    public static class Backup {
+        private boolean enabled = true;
+        private String dir = "data/backup";
+        private String cron = "0 30 3 * * *";
+        private int keep = 5;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getDir() { return dir; }
+        public void setDir(String dir) { this.dir = dir; }
+        public String getCron() { return cron; }
+        public void setCron(String cron) { this.cron = cron; }
+        public int getKeep() { return keep; }
+        public void setKeep(int keep) { this.keep = keep; }
+    }
 }

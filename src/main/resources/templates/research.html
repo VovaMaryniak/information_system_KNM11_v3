@@ -52,10 +52,30 @@
                 <li><a id="lnkGeo" href="/api/export.geojson" th:text="#{research.links.geojson}"></a></li>
                 <li><a href="/api/fetch-log" th:text="#{research.links.fetchlog}"></a></li>
             </ul>
-            <p><button type="button" class="btn secondary" id="collect" th:text="#{research.collect}"></button>
-                <span id="collectMsg" class="muted small" aria-live="polite"></span></p>
         </section>
     </div>
+
+    <section class="card admin" aria-labelledby="hAdmin">
+        <h2 id="hAdmin"><span th:text="#{admin.title}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{admin.hint},aria-label=#{common.info}">ⓘ</button></h2>
+        <div class="admin-actions">
+            <div>
+                <button type="button" class="btn" id="collect" th:text="#{research.collect}"></button>
+                <p id="collectMsg" class="muted small" aria-live="polite"></p>
+            </div>
+            <div>
+                <button type="button" class="btn" id="backup" th:text="#{admin.backup.now}"></button>
+                <p id="backupMsg" class="muted small" aria-live="polite"></p>
+            </div>
+        </div>
+        <h3><span th:text="#{admin.backups}"></span>
+            <button type="button" class="info" th:attr="data-tip=#{admin.backups.hint},aria-label=#{common.info}">ⓘ</button></h3>
+        <div id="backups" class="tbl-wrap"></div>
+        <ul class="links">
+            <li th:if="${h2Console}"><a href="/h2-console" target="_blank" rel="noopener" th:text="#{admin.links.h2}"></a></li>
+            <li><a href="/actuator/metrics" th:text="#{admin.links.metrics}"></a></li>
+        </ul>
+    </section>
 
     <section class="card" aria-labelledby="hRaw">
         <h2 id="hRaw"><span th:text="#{research.raw}"></span>

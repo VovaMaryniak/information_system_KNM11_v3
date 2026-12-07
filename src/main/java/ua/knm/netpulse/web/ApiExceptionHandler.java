@@ -17,7 +17,7 @@ import java.util.NoSuchElementException;
 /**
  * Централізована обробка помилок REST API у форматі RFC 7807 (ProblemDetail).
  */
-@RestControllerAdvice(basePackages = "ua.knm.netpulse.web")
+@RestControllerAdvice(basePackages = {"ua.knm.netpulse.web", "ua.knm.netpulse.admin"})
 public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);

@@ -35,6 +35,7 @@ java -jar plantuml.jar -tpng -o ../img uml/*.puml
 | `ui-providers.png`, `ui-regions.png` | рейтинги провайдерів і областей |
 | `ui-how.png` | «Як це працює» |
 | `ui-research.png` | «Для дослідника» |
+| `research-maintenance.png` | «Для дослідника» → «Обслуговування»: ручний збір і резервні копії бази |
 | `ui-swagger.png` | Swagger UI |
 
 Скріншоти зроблено на даних за 90 днів (05.09–06.12.2026). Попередження про

@@ -1,5 +1,6 @@
 package ua.knm.netpulse.web;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,9 +24,12 @@ import java.util.Comparator;
 public class DashboardController {
 
     private final EntityRegistry registry;
+    private final boolean h2Console;
 
-    public DashboardController(EntityRegistry registry) {
+    public DashboardController(EntityRegistry registry,
+                               @Value("${spring.h2.console.enabled:false}") boolean h2Console) {
         this.registry = registry;
+        this.h2Console = h2Console;
     }
 
     @GetMapping("/")
@@ -73,6 +77,7 @@ public class DashboardController {
         model.addAttribute("detectors", DetectorFactory.ALL);
         model.addAttribute("fusions", FusionFactory.ALL);
         model.addAttribute("entities", registry.all());
+        model.addAttribute("h2Console", h2Console);
         return page(model, "research");
     }
 
