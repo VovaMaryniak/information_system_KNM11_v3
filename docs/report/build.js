@@ -263,8 +263,24 @@ function cite(text) {
 }
 const deep = v => typeof v === 'string' ? cite(v) : Array.isArray(v) ? v.map(deep)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'file' ? x : deep(x)])) : v;
-const cited = deep(blocks);
+// Підрахунок для вступу: {{#fig}}, {{#tab}}, {{#src}}, {{#app}} → «N рисунків» тощо
+function plural(n, forms) {
+  const a = n % 10, b = n % 100;
+  return n + ' ' + forms[a === 1 && b !== 11 ? 0 : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 1 : 2];
+}
+const mapStrings = (v, f) => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map(x => mapStrings(x, f))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'file' ? x : mapStrings(x, f)])) : v;
+const all = [...blocks, ...appendices];
+const COUNTS = () => ({
+  '{{#fig}}': plural(all.filter(b => b.fig).length, ['рисунок', 'рисунки', 'рисунків']),
+  '{{#tab}}': plural(all.filter(b => b.table).length, ['таблицю', 'таблиці', 'таблиць']),
+  '{{#src}}': plural(order.length, ['джерело', 'джерела', 'джерел']),
+  '{{#app}}': plural(appendices.filter(b => b.h1).length, ['додаток', 'додатки', 'додатків']),
+});
+const cited0 = deep(blocks);
 const citedApp = deep(appendices);
+const counts = COUNTS();
+const cited = mapStrings(cited0, t => t.replace(/\{\{#\w+\}\}/g, m => counts[m] ?? m));
 const sourceBlocks = [{h1: 'СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ'}, {sources: order.map(k => SOURCES[k])}];
 const unused = Object.keys(SOURCES).filter(k => !order.includes(k));
 if (unused.length) console.warn('Sources not cited yet:', unused.join(', '));
