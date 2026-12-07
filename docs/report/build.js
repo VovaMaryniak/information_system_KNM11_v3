@@ -159,6 +159,21 @@ function where(items) {
   }));
 }
 
+/** Лістинг коду: підпис над кодом, моноширинний шрифт 10 pt, одинарний інтервал. */
+function code({caption, lines}) {
+  const MAXW = 80;
+  lines.forEach(l => { if (l.length > MAXW) throw new Error('Рядок лістингу задовгий: ' + l); });
+  return [
+    new Paragraph({keepNext: true, spacing: {before: 120}, children: runs(caption)}),
+    ...lines.map((l, i) => new Paragraph({
+      keepNext: i < lines.length - 1, keepLines: true,
+      spacing: {line: 240, lineRule: LineRuleType.AUTO, before: 0, after: i === lines.length - 1 ? 120 : 0},
+      shading: {type: ShadingType.CLEAR, color: 'auto', fill: 'F2F2F2'},
+      children: [new TextRun({text: l || ' ', font: 'Courier New', size: 20})],
+    })),
+  ];
+}
+
 function abbr(items) {
   return items.map(([a, d]) => new Paragraph({
     tabStops: [{type: 'left', position: 2000}],
@@ -188,6 +203,7 @@ function render(blocks) {
     else if (b.abbr) out.push(...abbr(b.abbr));
     else if (b.eq) out.push(equation(b));
     else if (b.where) out.push(...where(b.where));
+    else if (b.code) out.push(...code(b.code));
     else if (b.sources) b.sources.forEach((t, i) => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED,
       indent: {firstLine: INDENT}, children: [new TextRun(`${i + 1}. ${t}`)]})));
   }

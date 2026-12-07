@@ -24,5 +24,7 @@ module.exports = {
   netblocks: 'NetBlocks: Mapping Internet Freedom in Real Time. URL: https://netblocks.org/ (дата звернення: ' + ACCESSED + ').',
   springBoot: 'Spring Boot Reference Documentation. VMware Tanzu. URL: https://docs.spring.io/spring-boot/ (дата звернення: ' + ACCESSED + ').',
   leaflet: 'Leaflet – an Open-Source JavaScript Library for Interactive Maps. URL: https://leafletjs.com/ (дата звернення: ' + ACCESSED + ').',
+  rfc9457: 'Nottingham M., Wilde E., Dalal S. Problem Details for HTTP APIs : RFC 9457. Internet Engineering Task Force, 2023. DOI: 10.17487/RFC9457.',
+  jts: 'JTS Topology Suite. LocationTech. URL: https://locationtech.github.io/jts/ (дата звернення: ' + ACCESSED + ').',
   zakonEk: 'Про електронні комунікації : Закон України від 16.12.2020 № 1089-IX. URL: https://zakon.rada.gov.ua/laws/show/1089-20 (дата звернення: ' + ACCESSED + ').',
 };
