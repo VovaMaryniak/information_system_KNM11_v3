@@ -93,8 +93,8 @@ function table({caption, widths, header, rows}) {
   const w = widths.map(x => Math.floor(x * scale));
   const total = w.reduce((a, b) => a + b, 0);
   const border = {style: BorderStyle.SINGLE, size: 4, color: '000000'};
-  // Короткі таблиці не розриваються між сторінками
-  const keep = rows.length <= 14;
+  // Короткі таблиці (до 6 рядків) не розриваються; довші переносяться з повтором рядка заголовка
+  const keep = rows.length <= 6;
   return [
     new Paragraph({keepNext: true, spacing: {before: 120}, children: runs(caption)}),
     new Table({
