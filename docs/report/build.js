@@ -83,7 +83,7 @@ function cell(text, width, header, keep) {
       alignment: header ? AlignmentType.CENTER : AlignmentType.LEFT,
       keepNext: keep || undefined,
       spacing: {line: 240, lineRule: LineRuleType.AUTO},
-      children: runs(text, {size: TABLE_SIZE, bold: header || undefined}),
+      children: runs(text, header ? {size: TABLE_SIZE, bold: true} : {size: TABLE_SIZE}),
     })],
   });
 }
