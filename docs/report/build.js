@@ -1,0 +1,227 @@
+// Генерує пояснювальну записку курсової роботи (docs/report/kursova.docx) за вимогами методички:
+// Times New Roman 14, інтервал 1,5, абзацний відступ 1,25 см, поля 20/20/30/10 мм,
+// заголовки розділів прописними по центру з нової сторінки, номер сторінки праворуч угорі
+// (на титульному аркуші не ставиться), рисунки «Рис. 1.1 – …», таблиці «Таблиця 1.1 – …».
+//
+// Запуск: node docs/report/build.js   (з кореня репозиторію)
+// Після відкриття у Word оновіть зміст: правий клік на змісті → «Оновити поле» (або F9).
+const fs = require('fs');
+const path = require('path');
+const {
+  Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, AlignmentType,
+  BorderStyle, Header, PageNumber, TableOfContents, HeadingLevel, LevelFormat, PageBreak, ShadingType,
+  VerticalAlign, LineRuleType,
+} = require('docx');
+
+const ROOT = path.resolve(__dirname, '../..');
+const OUT = path.join(__dirname, 'kursova.docx');
+const FONT = 'Times New Roman';
+const SIZE = 28;          // 14 pt
+const TABLE_SIZE = 24;    // 12 pt у таблицях
+const LINE = 360;         // 1,5 інтервалу
+const INDENT = 709;       // 1,25 см
+const MM = 56.7;
+const PAGE_W = 11906, MARGIN_L = Math.round(30 * MM), MARGIN_R = Math.round(10 * MM);
+const TEXT_W = PAGE_W - MARGIN_L - MARGIN_R;   // ≈ 9638 dxa
+
+// Дані титульного аркуша: замініть заглушки на свої
+const TITLE = {
+  topic: 'Інформаційна система моніторингу стану інтернет-зв’язку в Україні на основі відкритих даних «UA-NetPulse»',
+  group: '{{група}}',
+  student: '{{Прізвище І. Б.}}',
+  supervisor: '{{Прізвище І. Б. керівника}}',
+  year: '2026',
+};
+
+// Заглушки пишуться як {{текст}} і показуються як [текст] з жовтим підсвічуванням
+const PLACEHOLDER = /\{\{[^}]*\}\}/g;
+
+/** Розбирає **жирний** текст і [заглушки] (підсвічуються жовтим) на фрагменти TextRun. */
+function runs(text, base = {}) {
+  const out = [];
+  text.split(/(\*\*[^*]+\*\*)/).forEach(part => {
+    if (!part) return;
+    const bold = part.startsWith('**');
+    const t = bold ? part.slice(2, -2) : part;
+    let last = 0;
+    for (const m of t.matchAll(PLACEHOLDER)) {
+      if (m.index > last) out.push(new TextRun({text: t.slice(last, m.index), bold, ...base}));
+      out.push(new TextRun({text: '[' + m[0].slice(2, -2) + ']', bold, highlight: 'yellow', ...base}));
+      last = m.index + m[0].length;
+    }
+    if (last < t.length) out.push(new TextRun({text: t.slice(last), bold, ...base}));
+  });
+  return out;
+}
+
+const para = (text, opts = {}) => new Paragraph({
+  alignment: AlignmentType.JUSTIFIED,
+  indent: {firstLine: INDENT},
+  ...opts,
+  children: runs(text, opts.run),
+});
+
+const center = (text, opts = {}) => new Paragraph({alignment: AlignmentType.CENTER, ...opts, children: runs(text, opts.run)});
+
+function cell(text, width, header) {
+  return new TableCell({
+    width: {size: width, type: WidthType.DXA},
+    verticalAlign: VerticalAlign.CENTER,
+    shading: header ? {type: ShadingType.CLEAR, color: 'auto', fill: 'EDEDED'} : undefined,
+    margins: {top: 40, bottom: 40, left: 90, right: 90},
+    children: [new Paragraph({
+      alignment: header ? AlignmentType.CENTER : AlignmentType.LEFT,
+      spacing: {line: 240, lineRule: LineRuleType.AUTO},
+      children: runs(text, {size: TABLE_SIZE, bold: header || undefined}),
+    })],
+  });
+}
+
+function table({caption, widths, header, rows}) {
+  const scale = TEXT_W / widths.reduce((a, b) => a + b, 0);
+  const w = widths.map(x => Math.floor(x * scale));
+  const total = w.reduce((a, b) => a + b, 0);
+  const border = {style: BorderStyle.SINGLE, size: 4, color: '000000'};
+  return [
+    new Paragraph({keepNext: true, spacing: {before: 120}, children: runs(caption)}),
+    new Table({
+      width: {size: total, type: WidthType.DXA},
+      columnWidths: w,
+      borders: {top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border},
+      rows: [
+        new TableRow({tableHeader: true, children: header.map((h, i) => cell(h, w[i], true))}),
+        ...rows.map(r => new TableRow({cantSplit: true, children: r.map((c, i) => cell(c, w[i], false))})),
+      ],
+    }),
+    new Paragraph({spacing: {after: 0}, children: []}),
+  ];
+}
+
+function figure({file, width, caption}) {
+  const buf = fs.readFileSync(path.join(ROOT, file));
+  // Розмір PNG з заголовка IHDR
+  const pw = buf.readUInt32BE(16), ph = buf.readUInt32BE(20);
+  const cm = Math.min(width || 16, 16.5);
+  const wPx = Math.round(cm / 2.54 * 96), hPx = Math.round(wPx * ph / pw);
+  return [
+    new Paragraph({alignment: AlignmentType.CENTER, keepNext: true, spacing: {before: 120, line: 240, lineRule: LineRuleType.AUTO},
+      children: [new ImageRun({type: 'png', data: buf, transformation: {width: wPx, height: hPx}})]}),
+    center(caption, {spacing: {after: 120}}),
+  ];
+}
+
+function abbr(items) {
+  return items.map(([a, d]) => new Paragraph({
+    tabStops: [{type: 'left', position: 2000}],
+    indent: {left: 2000, hanging: 2000},
+    children: [new TextRun({text: a}), new TextRun({text: '\t– ' + d})],
+  }));
+}
+
+function render(blocks) {
+  const out = [];
+  for (const b of blocks) {
+    if (b.h1) out.push(new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [new TextRun(b.h1)]}));
+    else if (b.h2) out.push(new Paragraph({heading: HeadingLevel.HEADING_2, children: [new TextRun(b.h2)]}));
+    else if (b.p) out.push(para(b.p));
+    else if (b.list) b.list.forEach(t => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED, numbering: {reference: 'dash', level: 0}, children: runs(t)})));
+    else if (b.nlist) {
+      const ref = 'num' + (numId++);
+      numRefs.push(ref);
+      b.nlist.forEach(t => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED, numbering: {reference: ref, level: 0}, children: runs(t)})));
+    }
+    else if (b.table) out.push(...table(b.table));
+    else if (b.fig) out.push(...figure(b.fig));
+    else if (b.abbr) out.push(...abbr(b.abbr));
+  }
+  return out;
+}
+
+let numId = 1;
+const numRefs = [];
+
+function titlePage() {
+  const blank = n => Array.from({length: n}, () => new Paragraph({children: []}));
+  const right = (t, opts = {}) => new Paragraph({indent: {left: 5100}, ...opts, children: runs(t, opts.run)});
+  return [
+    center('Міністерство освіти і науки України'),
+    center('Національний університет «Львівська політехніка»'),
+    ...blank(1),
+    right('Кафедра автоматизованих систем управління'),
+    ...blank(4),
+    center('**КУРСОВА РОБОТА**', {run: {size: 32}}),
+    center('з курсу'),
+    center('«Інноваційні інформаційні технології»'),
+    ...blank(1),
+    center('на тему:'),
+    center('**' + TITLE.topic + '**'),
+    ...blank(4),
+    right('Виконав:'),
+    right('студент групи ' + TITLE.group),
+    right(TITLE.student),
+    ...blank(1),
+    right('Керівник роботи:'),
+    right(TITLE.supervisor),
+    ...blank(1),
+    right('________   ____________________'),
+    right('(оцінка)          (підпис керівника)', {run: {size: 20}}),
+    ...blank(5),
+    center('Львів – ' + TITLE.year),
+  ];
+}
+
+const contentDir = path.join(__dirname, 'content');
+const blocks = fs.readdirSync(contentDir).filter(f => f.endsWith('.js')).sort()
+  .flatMap(f => require(path.join(contentDir, f)));
+
+const body = [
+  ...titlePage(),
+  new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [new TextRun('ЗМІСТ')]}),
+  new TableOfContents('Зміст', {hyperlink: true, headingStyleRange: '1-2'}),
+  ...render(blocks),
+];
+
+const doc = new Document({
+  creator: TITLE.student,
+  title: 'Курсова робота: ' + TITLE.topic,
+  styles: {
+    default: {document: {run: {font: FONT, size: SIZE}, paragraph: {spacing: {line: LINE, before: 0, after: 0}}}},
+    paragraphStyles: [
+      {id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true,
+        run: {font: FONT, size: SIZE, bold: true, allCaps: true},
+        paragraph: {alignment: AlignmentType.CENTER, spacing: {before: 0, after: 240, line: LINE}, keepNext: true, outlineLevel: 0}},
+      {id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true,
+        run: {font: FONT, size: SIZE, bold: true},
+        paragraph: {indent: {firstLine: INDENT}, spacing: {before: 240, after: 120, line: LINE}, keepNext: true, outlineLevel: 1}},
+    ],
+  },
+  numbering: {
+    config: [
+      {reference: 'dash', levels: [{level: 0, format: LevelFormat.BULLET, text: '–', alignment: AlignmentType.LEFT,
+        style: {paragraph: {indent: {left: INDENT + 360, hanging: 360}}}}]},
+      ...Array.from({length: 40}, (_, i) => ({reference: 'num' + (i + 1), levels: [{level: 0, format: LevelFormat.DECIMAL,
+        text: '%1)', alignment: AlignmentType.LEFT, style: {paragraph: {indent: {left: INDENT + 360, hanging: 360}}}}]})),
+    ],
+  },
+  features: {updateFields: true},
+  sections: [{
+    properties: {
+      titlePage: true,
+      page: {
+        size: {width: PAGE_W, height: 16838},
+        margin: {top: Math.round(20 * MM), bottom: Math.round(20 * MM), left: MARGIN_L, right: MARGIN_R, header: 567},
+      },
+    },
+    headers: {
+      first: new Header({children: [new Paragraph({children: []})]}),
+      default: new Header({children: [new Paragraph({alignment: AlignmentType.RIGHT,
+        children: [new TextRun({children: [PageNumber.CURRENT]})]})]}),
+    },
+    children: body,
+  }],
+});
+
+Packer.toBuffer(doc).then(buf => {
+  fs.writeFileSync(OUT, buf);
+  console.log('Written', path.relative(ROOT, OUT), (buf.length / 1024).toFixed(0) + ' KB');
+});

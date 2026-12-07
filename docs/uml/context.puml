@@ -1,0 +1,26 @@
+@startuml context
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam dpi 150
+skinparam rectangle {
+  BackgroundColor #F4F6FA
+  BorderColor #33415C
+}
+left to right direction
+skinparam padding 6
+rectangle "IODA\n(Georgia Tech)" as IODA
+rectangle "RIPE Atlas\n(RIPE NCC)" as ATLAS
+rectangle "RIPEstat\n(RIPE NCC)" as RIPE
+usecase "0\nUA-NetPulse:\nмоніторинг стану\nінтернет-зв’язку" as SYS #FFF6CC
+rectangle "Користувач" as U
+rectangle "Дослідник /\nаналітик" as A
+rectangle "Оператор" as O
+IODA --> SYS : сигнали BGP, зондування,\nтелескопа; події IODA
+ATLAS --> SYS : стан і історія\nпідключень зондів;\nрезультати пінгів
+RIPE --> SYS : видимість і кількість\nпрефіксів, BGP-оновлення
+SYS --> U : стан областей і провайдерів,\nзбої, рейтинги
+SYS --> A : сирі сигнали, події,\nметрики, експорт
+U --> SYS : період, область,\nпровайдер
+A --> SYS : методи виявлення\nі злиття, фільтри
+O --> SYS : ручний збір,\nрезервна копія
+@enduml
