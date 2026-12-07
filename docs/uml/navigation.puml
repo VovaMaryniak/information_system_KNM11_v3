@@ -1,0 +1,42 @@
+@startuml navigation
+' Схема навігації вебінтерфейсу UA-NetPulse
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam dpi 160
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  RoundCorner 8
+}
+skinparam ArrowColor #555555
+left to right direction
+
+rectangle "Меню (на кожній сторінці)" as menu #F2F2F2
+rectangle "Що зараз\n/" as now
+rectangle "Карта\n/map" as map
+rectangle "Збої\n/outages" as outages
+rectangle "Провайдери\n/providers" as prov
+rectangle "Області\n/regions" as reg
+rectangle "Як це працює\n/how-it-works" as how
+rectangle "Для дослідника\n/research" as research
+rectangle "Сторінка збою\n/outages/{id}" as outage #FFF4D6
+rectangle "Swagger UI\n/swagger-ui.html" as swagger #EDEDED
+
+menu --> now
+menu --> map
+menu --> outages
+menu --> prov
+menu --> reg
+menu --> how
+menu --> research
+
+now --> outage : активний збій
+map --> outage : збій області
+outages --> outage : рядок списку
+prov --> outage : збій провайдера
+reg --> outage : збій області
+now --> map : клік по області
+research --> swagger : REST API
+research --> outage : номер події
+@enduml
