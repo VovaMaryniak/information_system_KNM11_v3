@@ -180,7 +180,7 @@ function render(blocks) {
     else if (b.fig) out.push(...figure(b.fig));
     else if (b.eq) out.push(equation(b));
     else if (b.where) out.push(...where(b.where));
-    else if (b.sources) b.sources.forEach((t, i) => out.push(new Paragraph({alignment: AlignmentType.JUSTIFIED,
+    else if (b.sources) b.sources.forEach((t, i) => out.push(new Paragraph({alignment: AlignmentType.LEFT,
       indent: {left: 425, hanging: 425}, children: [new TextRun(`${i + 1}. ${t}`)]})));
   }
   return out;
